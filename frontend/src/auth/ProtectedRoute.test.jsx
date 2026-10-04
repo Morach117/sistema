@@ -266,15 +266,15 @@ describe('authorized page behavior', () => {
     }
 
     renderPage(<Reclamaciones />, adapter)
-    fireEvent.click(await screen.findByText('# REM-2'))
+    fireEvent.click(await screen.findByRole('button', { name: /REM-2/ }))
 
     await screen.findByText('Cuaderno')
-    expect(screen.queryByRole('button', { name: /terminar/i })).not.toBeInTheDocument()
-    expect(screen.queryByTitle('Aceptar Corrección')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar conteo de Cuaderno' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Validar corrección de Cuaderno' })).not.toBeInTheDocument()
   })
 
-  it('downloads a reception export through the authenticated API client', async () => {
-    saveSession({ token: 'signed-token', user: employee(['recepciones']) })
+  it('downloads a reception export through the authenticated administrator API client', async () => {
+    saveSession({ token: 'signed-token', user: administrator() })
     let exportRequest = null
     const adapter = (config) => {
       if (config.url === '/api/recepciones' && config.method === 'get') {

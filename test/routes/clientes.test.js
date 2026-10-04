@@ -30,10 +30,12 @@ function serviceDouble(overrides = {}) {
   const unexpected = async (name) => assert.fail(`unexpected service call: ${name}`);
   return {
     listClientes: () => unexpected('listClientes'),
+    rankClientes: () => unexpected('rankClientes'),
     getCliente: () => unexpected('getCliente'),
     createCliente: () => unexpected('createCliente'),
     updateCliente: () => unexpected('updateCliente'),
     deactivateCliente: () => unexpected('deactivateCliente'),
+    deleteCliente: () => unexpected('deleteCliente'),
     listPurchases: () => unexpected('listPurchases'),
     registerPurchase: () => unexpected('registerPurchase'),
     ...overrides
@@ -57,6 +59,7 @@ test('denies users without the clientes permission before calling the service', 
   ]);
 
   assert.deepEqual(responses.map((response) => response.status), [403, 403]);
+  assert.ok(responses.every(response => !Object.hasOwn(response.body, 'resumen')));
 });
 
 test('returns a searchable paginated client list to an authorized user', async () => {
@@ -81,7 +84,7 @@ test('returns a searchable paginated client list to an authorized user', async (
   assert.equal(response.body.paginacion.pagina, 2);
 });
 
-test('returns client detail and paginated purchases through protected read routes', async () => {
+test('returns admin client detail and paginated purchases through protected read routes', async () => {
   const calls = [];
   const app = buildApp(serviceDouble({
     async getCliente(input) {
@@ -96,7 +99,7 @@ test('returns client detail and paginated purchases through protected read route
       };
     }
   }));
-  const token = authToken();
+  const token = authToken({ rol: 'admin', permisos: [] });
 
   const detail = await request(app)
     .get(`/api/clientes/${CLIENT_ID}`)
@@ -108,10 +111,108 @@ test('returns client detail and paginated purchases through protected read route
   assert.equal(detail.status, 200, detail.text);
   assert.equal(purchases.status, 200, purchases.text);
   assert.deepEqual(calls, [
-    ['detail', { clienteId: CLIENT_ID }],
+    ['detail', { clienteId: CLIENT_ID, includeAdminDetails: true }],
     ['purchases', { clienteId: CLIENT_ID, pagina: '2', limite: '10' }]
   ]);
   assert.equal(purchases.body.paginacion.total, 11);
+});
+
+test('redacts audit and purchase statistics from every employee customer response', async () => {
+  const basicCustomer = {
+    id: CLIENT_ID, nombre: 'Ana', telefono: '555-0101', correo: 'ana@example.com',
+    notas: 'Prefiere WhatsApp', activo: true, version: 2
+  };
+  const completeCustomer = {
+    ...basicCustomer,
+    origen_sucursal_id: 'private-branch',
+    origen_sucursal_nombre: 'Sucursal privada',
+    registrado_por_nombre: 'Admin local',
+    registrado_por_usuario: 'admin',
+    registrado_en: '2026-08-01 10:00:00',
+    creado_en: '2026-08-01 10:00:00',
+    actualizado_en: '2026-08-15 11:00:00',
+    estadisticas: { totalCompras: 26, totalGastado: 663, ticketPromedio: 25.5, ultimaCompra: '2026-08-15 12:00:00' },
+    _registro: { nombre: 'Private sync metadata' }
+  };
+  const app = buildApp(serviceDouble({
+    async listClientes() {
+      return { data: [completeCustomer], paginacion: { pagina: 1, limite: 25, total: 1, totalPaginas: 1 } };
+    },
+    async getCliente(input) {
+      assert.equal(input.includeAdminDetails, false);
+      return completeCustomer;
+    },
+    async createCliente() { return completeCustomer; },
+    async updateCliente() { return completeCustomer; },
+    async deactivateCliente() { return completeCustomer; }
+  }));
+  const token = authToken();
+  const responses = await Promise.all([
+    request(app).get('/api/clientes').set('Authorization', `Bearer ${token}`),
+    request(app).get(`/api/clientes/${CLIENT_ID}`).set('Authorization', `Bearer ${token}`),
+    request(app).post('/api/clientes').set('Authorization', `Bearer ${token}`).send({ nombre: 'Ana' }),
+    request(app).put(`/api/clientes/${CLIENT_ID}`).set('Authorization', `Bearer ${token}`).send({ nombre: 'Ana' }),
+    request(app).post(`/api/clientes/${CLIENT_ID}/desactivar`).set('Authorization', `Bearer ${token}`)
+  ]);
+
+  assert.deepEqual(responses.map((response) => response.status), [200, 200, 201, 200, 200]);
+  assert.deepEqual(responses[0].body.data, [basicCustomer]);
+  for (const response of responses.slice(1)) assert.deepEqual(response.body.data, basicCustomer);
+});
+
+test('preserves client audit and statistics data for administrators', async () => {
+  const completeCustomer = {
+    id: CLIENT_ID, nombre: 'Ana', origen_sucursal_id: 'private-branch',
+    origen_sucursal_nombre: 'Sucursal privada', registrado_por_nombre: 'Admin local',
+    creado_en: '2026-08-01 10:00:00', actualizado_en: '2026-08-15 11:00:00',
+    estadisticas: { totalCompras: 26, totalGastado: 663, ticketPromedio: 25.5, ultimaCompra: null }
+  };
+  const app = buildApp(serviceDouble({
+    async listClientes() { return { data: [completeCustomer] }; },
+    async getCliente(input) {
+      assert.equal(input.includeAdminDetails, true);
+      return completeCustomer;
+    }
+  }));
+  const token = authToken({ rol: 'admin', permisos: [] });
+  const list = await request(app).get('/api/clientes').set('Authorization', `Bearer ${token}`);
+  const detail = await request(app).get(`/api/clientes/${CLIENT_ID}`).set('Authorization', `Bearer ${token}`);
+
+  assert.equal(list.status, 200, list.text);
+  assert.equal(detail.status, 200, detail.text);
+  assert.deepEqual(list.body.data, [completeCustomer]);
+  assert.deepEqual(detail.body.data, completeCustomer);
+});
+
+test('denies employees access to customer ranking and historical purchases before calling the service', async () => {
+  const app = buildApp(serviceDouble());
+  const token = authToken({ permisos: ['clientes', 'clientes-configuracion'] });
+  const responses = await Promise.all([
+    request(app).get('/api/clientes/ranking').set('Authorization', `Bearer ${token}`),
+    request(app).get(`/api/clientes/${CLIENT_ID}/compras`).set('Authorization', `Bearer ${token}`)
+  ]);
+
+  assert.deepEqual(responses.map((response) => response.status), [403, 403]);
+  assert.ok(responses.every(response => !Object.hasOwn(response.body, 'resumen')));
+});
+
+test('returns paginated customer ranking to an admin and routes it before client detail', async () => {
+  const calls = [];
+  const ranking = {
+    data: [{ id: CLIENT_ID, nombre: 'Ana', activo: true, estadisticas: { totalCompras: 26, totalGastado: 663, ticketPromedio: 25.5, ultimaCompra: null } }],
+    paginacion: { pagina: 2, limite: 25, total: 30, totalPaginas: 2 },
+    resumen: { clientesConCompras: 30, totalCompras: 260, totalGastado: 6630.5, ticketPromedio: 25.501923, ultimaCompra: '2026-10-01 12:00:00' }
+  };
+  const app = buildApp(serviceDouble({
+    async rankClientes(input) { calls.push(input); return ranking; }
+  }));
+  const response = await request(app)
+    .get('/api/clientes/ranking?pagina=2&limite=25&buscar=Ana&activo=todos')
+    .set('Authorization', `Bearer ${authToken({ rol: 'admin', permisos: [] })}`);
+
+  assert.equal(response.status, 200, response.text);
+  assert.deepEqual(calls, [{ pagina: '2', limite: '25', buscar: 'Ana', activo: 'todos' }]);
+  assert.deepEqual(response.body, { success: true, ...ranking });
 });
 
 test('creates and edits clients without forwarding a browser-selected branch', async () => {
@@ -160,7 +261,7 @@ test('creates and edits clients without forwarding a browser-selected branch', a
   ]);
 });
 
-test('deactivates clients through a write-protected route and exposes no delete endpoint', async () => {
+test('deactivates clients through a write-protected route and denies employee deletion', async () => {
   const calls = [];
   const app = buildApp(serviceDouble({
     async deactivateCliente(input) {
@@ -183,7 +284,34 @@ test('deactivates clients through a write-protected route and exposes no delete 
     actorId: 30,
     requestId: deactivated.headers['x-request-id']
   }]);
-  assert.equal(deletion.status, 404);
+  assert.equal(deletion.status, 403);
+});
+
+test('allows administrators to delete a duplicate customer without forwarding browser-supplied actor or branch', async () => {
+  const calls = [];
+  const app = buildApp(serviceDouble({
+    async deleteCliente(input) {
+      calls.push(input);
+      return { id: input.clienteId, eliminado: true };
+    }
+  }));
+  const response = await request(app)
+    .delete(`/api/clientes/${CLIENT_ID}`)
+    .set('Authorization', `Bearer ${authToken({ rol: 'admin', permisos: [], id: 31 })}`)
+    .send({ actorId: 800, sucursal_id: 'browser-branch', eliminar_compras: true });
+
+  assert.equal(response.status, 200, response.text);
+  assert.deepEqual(response.body, { success: true, data: { id: CLIENT_ID, eliminado: true } });
+  assert.deepEqual(calls, [{ clienteId: CLIENT_ID, actorId: 31, requestId: response.headers['x-request-id'] }]);
+});
+
+test('does not allow a customer permission to bypass administrator-only deletion', async () => {
+  const app = buildApp(serviceDouble());
+  const response = await request(app)
+    .delete(`/api/clientes/${CLIENT_ID}`)
+    .set('Authorization', `Bearer ${authToken({ permisos: ['clientes', 'clientes-configuracion'] })}`);
+
+  assert.equal(response.status, 403);
 });
 
 test('registers purchases with optional folios without forwarding a browser-selected branch', async () => {
@@ -247,4 +375,34 @@ test('maps public duplicate-folio service errors without leaking internals', asy
   assert.equal(response.status, 409);
   assert.match(response.body.error, /folio/i);
   assert.ok(response.body.requestId);
+});
+
+
+test('monthly analytics is administrator-only even with employee customer permission', async () => {
+  let calls=0;
+  const app=buildApp(serviceDouble({async purchaseAnalytics(input){calls++;return input;}}));
+  const forbidden=await request(app).get('/api/clientes/analisis').set('Authorization',`Bearer ${authToken()}`);
+  assert.equal(forbidden.status,403);
+  assert.equal(calls,0);
+  const allowed=await request(app).get(`/api/clientes/analisis?clienteId=${CLIENT_ID}&buscar=Ana&activo=1`).set('Authorization',`Bearer ${authToken({rol:'admin'})}`);
+  assert.equal(allowed.status,200);
+  assert.deepEqual(allowed.body.data,{clienteId:CLIENT_ID,buscar:'Ana',activo:'1'});
+});
+
+test('month parameter reaches admin ranking, customer statistics and purchase history', async () => {
+  const calls=[];
+  const app=buildApp(serviceDouble({
+    async rankClientes(input){calls.push(input);return {data:[],paginacion:{},resumen:{}};},
+    async getCliente(input){calls.push(input);return {id:CLIENT_ID,nombre:'Ana'};},
+    async listPurchases(input){calls.push(input);return {data:[],paginacion:{}};},
+  }));
+  for (const suffix of ['ranking',CLIENT_ID,`${CLIENT_ID}/compras`]) {
+    const result=await request(app).get(`/api/clientes/${suffix}?mes=2025-06`).set('Authorization',`Bearer ${authToken({rol:'admin'})}`);
+    assert.equal(result.status,200);
+  }
+  assert.ok(calls.every(input=>input.mes==='2025-06'));
+  calls.length=0;
+  await request(app).get(`/api/clientes/${CLIENT_ID}?mes=bad`).set('Authorization',`Bearer ${authToken()}`);
+  assert.equal(calls[0].includeAdminDetails,false);
+  assert.equal(Object.hasOwn(calls[0],'mes'),false);
 });

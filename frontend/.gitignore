@@ -11,6 +11,9 @@ node_modules
 dist
 dist-ssr
 *.local
+# Isolated visual fixtures and temporary compatibility builds
+.ui-review-*/
+.design-review-*/
 
 # Editor directories and files
 .vscode/*

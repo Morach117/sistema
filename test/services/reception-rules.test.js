@@ -36,6 +36,10 @@ test('resolveDiscount applies Tony XML discounts, Paola global discounts, and ma
     resolveDiscount({ proveedor: 'MANUAL', aplica_descuento: 0, aplica_descuento_manual: 1 }),
     { aplica: true, porcentaje: 0.05, origen: 'manual' }
   );
+  assert.deepEqual(
+    resolveDiscount({ proveedor: 'MANUAL', aplica_descuento: 0 }),
+    { aplica: true, porcentaje: 0.05, origen: 'proveedor' }
+  );
 });
 
 test('calculatePresentation converts sealed package quantities into exact cajas', () => {
@@ -120,23 +124,73 @@ test('calculateCost preserves ambiguous discounted Tony legacy rows as historica
   );
 });
 
-test('calculateCost still taxes legitimate legacy rows that lack the XML signature', () => {
+test('calculateCost applies manual supplier 5% directly to captured cost and reports no IVA', () => {
+  for (const flags of [
+    {},
+    { aplica_iva: 1 },
+    { aplica_iva: 1, iva_tasa: 0.16, costo_incluye_iva: 1 },
+    { source: { tipo: 'xml', costoIncluyeIva: true, ivaDetectado: 0.16 } }
+  ]) {
+    assert.deepEqual(
+      calculateCost({ costoUnitario: 100, proveedor: 'MANUAL', aplica_descuento: 0, ...flags }),
+      {
+        costoBase: 100,
+        costoConIva: 100,
+        costoFinal: 95,
+        costoPorPieza: 95,
+        iva: { detectado: false, porcentaje: 0, aplicado: false, yaIncluido: false },
+        descuento: { aplica: true, porcentaje: 0.05, origen: 'proveedor' }
+      }
+    );
+  }
+});
+
+test('calculateCost applies a manual discount override without IVA for an XML provider', () => {
   assert.deepEqual(
     calculateCost({
-      costoUnitario: 29,
-      proveedor: 'MANUAL',
+      costoUnitario: 100,
+      proveedor: 'TONY',
       aplica_iva: 1,
-      aplica_descuento: 0
+      iva_tasa: 0.16,
+      costo_incluye_iva: 1,
+      aplica_descuento_manual: 1,
+      esPaquete: true,
+      piezasPorPaquete: 4
     }),
     {
-      costoBase: 29,
-      costoConIva: 33.64,
-      costoFinal: 33.64,
-      costoPorPieza: 33.64,
-      iva: { detectado: true, porcentaje: 0.16, aplicado: true, yaIncluido: false },
-      descuento: { aplica: false, porcentaje: 0, origen: 'ninguno' }
+      costoBase: 100,
+      costoConIva: 100,
+      costoFinal: 95,
+      costoPorPieza: 23.75,
+      iva: { detectado: false, porcentaje: 0, aplicado: false, yaIncluido: false },
+      descuento: { aplica: true, porcentaje: 0.05, origen: 'manual' }
     }
   );
+});
+
+test('manual discount deactivation keeps precedence and ordinary XML provider tax remains active', () => {
+  const manual = calculateCost({ costoUnitario: 100, proveedor: 'MANUAL', aplica_iva: 1, aplica_descuento_manual: 0 });
+  assert.equal(manual.costoFinal, 100);
+  assert.equal(manual.iva.aplicado, false);
+  const tony = calculateCost({ costoUnitario: 100, proveedor: 'TONY', aplica_iva: 1, aplica_descuento_manual: 0 });
+  assert.equal(tony.costoFinal, 116);
+  assert.equal(tony.iva.aplicado, true);
+});
+
+test('XML providers without discounts retain tax and never inherit the MANUAL discount', () => {
+  for (const proveedor of ['OPTIVOSA', 'MEGAMER', 'SINDESC']) {
+    const cost = calculateCost({ costoUnitario: 100, proveedor, aplica_iva: 1 });
+    assert.equal(cost.costoFinal, 116);
+    assert.equal(cost.descuento.aplica, false);
+  }
+});
+
+test('buildReceptionSummary matches final costs for manual capture and persisted XML IVA', () => {
+  const summary = buildReceptionSummary([
+    { clave_sicar: 'A', cantidad: 1, costo_unitario: 100, proveedor: 'MANUAL', aplica_iva: 1 },
+    { clave_sicar: 'B', cantidad: 1, costo_unitario: 116, proveedor: 'TONY', iva_tasa: 0.16, costo_incluye_iva: 1, aplica_descuento: 1 }
+  ]);
+  assert.equal(summary.costoTotal, 205.2);
 });
 
 test('validateReceptionItems and buildReceptionSummary surface blocking issues and totals', () => {

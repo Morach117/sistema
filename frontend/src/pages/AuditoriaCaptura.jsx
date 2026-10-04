@@ -1,3 +1,4 @@
+import ManagementHeader from '@/components/management/ManagementHeader'
 import { useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from '@/lib/api'
@@ -12,7 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import EmptyState from '@/components/ui/EmptyState'
 import LoadingState from '@/components/ui/LoadingState'
-import { FileSpreadsheet, Calendar, ScanBarcode, Box, CheckCircle2, ShieldAlert, Trash2, History, Download, X } from 'lucide-react'
+import { FileSpreadsheet, Calendar, ScanBarcode, Box, CheckCircle2, ShieldAlert, Trash2, History, Download, X, ScrollText } from 'lucide-react'
 import Swal from 'sweetalert2'
 
 const getLocalToday = () => {
@@ -80,8 +81,8 @@ export default function AuditoriaCaptura() {
       text: 'Esta captura no será tomada en cuenta para la exportación ni el inventario.',
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#ef4444',
-      cancelButtonColor: '#64748b',
+      confirmButtonColor: 'hsl(var(--primary))',
+      cancelButtonColor: 'hsl(var(--secondary))',
       confirmButtonText: 'Sí, descartar',
       cancelButtonText: 'Cancelar'
     }).then((result) => {
@@ -240,57 +241,49 @@ export default function AuditoriaCaptura() {
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 max-w-screen-2xl mx-auto pb-10">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
-        <div>
-          <h1 className="text-3xl font-black text-slate-100 tracking-tight flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-lg shadow-purple-500/20">
-              <ShieldAlert className="w-6 h-6" />
-            </div>
-            Auditoría de Captura
-          </h1>
-          <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold mt-2 ml-1">Centro de Control de Inventario</p>
-        </div>
+    <div className="page-workspace space-y-6 pb-10">
+      <div className="grid gap-4">
+        <ManagementHeader icon={ShieldAlert} eyebrow="Inventario · Control" title="Auditoría de Captura" description="Revisa los conteos del día, corrige capturas y prepara la exportación a SICAR." />
         
-        <div className="flex flex-wrap items-center gap-4 bg-slate-900/50 p-2 rounded-xl border border-slate-800/60 shadow-inner">
+        <div className="workspace-toolbar flex flex-wrap items-center gap-3 rounded-xl border border-border p-4">
           <Button
             ref={logsDialogTriggerRef}
             onClick={() => setModalLogsSistema(true)}
             variant="outline"
-            className="border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold gap-2 text-xs h-9 px-3"
+            className="border-border bg-secondary hover:bg-accent text-foreground font-medium gap-2 text-xs h-9 px-3"
           >
-            <i className="bi bi-journal-text text-indigo-400"></i> Ver Logs del Sistema
+            <ScrollText aria-hidden="true" className="h-4 w-4 text-primary" /> Ver Logs del Sistema
           </Button>
 
           <Button
             ref={historyDialogTriggerRef}
             onClick={() => setModalHistorial(true)}
             variant="outline"
-            className="border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 font-bold gap-2 text-xs h-9 px-3"
+            className="border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary font-medium gap-2 text-xs h-9 px-3"
           >
-            <History className="w-4 h-4 text-purple-400" /> Historial de Descargas
+            <History className="w-4 h-4 text-primary" /> Historial de Descargas
           </Button>
 
-          <div className="flex items-center px-3 gap-2 border-l border-slate-700/50">
-            <Calendar className="w-4 h-4 text-slate-500" />
+          <div className="flex items-center px-3 gap-2 border-l border-border">
+            <Calendar className="w-4 h-4 text-muted-foreground" />
             <label htmlFor="audit-date" className="sr-only">Fecha de auditoría</label>
             <input 
               id="audit-date"
               type="date" 
-              className="bg-transparent text-sm font-bold text-slate-200 focus:outline-none"
+              className="min-h-11 rounded-lg border border-input bg-background px-3 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
               value={fecha}
               onChange={e => setFecha(e.target.value)}
             />
           </div>
           
-          <label htmlFor="include-physical-stock" className="flex items-center cursor-pointer select-none px-3 gap-2 border-l border-slate-700/50">
-            <span className={`text-[10px] font-black uppercase tracking-widest transition-colors ${swIncluirFisico ? 'text-indigo-400' : 'text-slate-500'}`}>
-              ¿Sumar Estante Físico?
+          <label htmlFor="include-physical-stock" className="flex items-center cursor-pointer select-none px-3 gap-2 border-l border-border">
+            <span className={`text-xs font-semibold   transition-colors ${swIncluirFisico ? 'text-primary' : 'text-muted-foreground'}`}>
+              Incluir estante físico
             </span>
             <input 
               id="include-physical-stock"
               type="checkbox" 
-              className="toggle toggle-indigo toggle-sm"
+              className="h-5 w-5 accent-primary"
               checked={swIncluirFisico} 
               onChange={e => setSwIncluirFisico(e.target.checked)} 
             />
@@ -298,34 +291,34 @@ export default function AuditoriaCaptura() {
         </div>
       </div>
 
-      <Card className="glass-panel border-slate-800/60 bg-slate-900/40 shadow-sm flex flex-col min-h-[500px]">
-        <div className="px-6 py-4 border-b border-slate-800/60 bg-slate-950/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <h3 className="text-sm font-black text-slate-200">Registros del Día</h3>
-            <span className="bg-slate-800 text-slate-400 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-widest border border-slate-700">
+      <Card className="border border-border bg-card flex flex-col min-h-[500px]">
+        <div className="px-6 py-4 border-b border-border bg-background flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="text-sm font-semibold text-foreground">Registros del Día</h3>
+            <span className="bg-secondary text-muted-foreground px-2 py-0.5 rounded-md text-xs font-semibold border border-border">
               {registrosFiltrados?.length || 0} Movimientos
             </span>
 
             {/* Filtros de estatus */}
-            <div className="flex bg-slate-900 p-1 rounded-lg border border-slate-800 text-[10px] font-black uppercase ml-2">
+            <div className="flex bg-card p-1 rounded-lg border border-border text-xs font-semibold ml-2">
               <button 
                 type="button"
                 onClick={() => setFiltroEstatus('todos')} 
-                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'todos' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-300'}`}
+                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'todos' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 Todos ({registrosProcesados?.length || 0})
               </button>
               <button 
                 type="button"
                 onClick={() => setFiltroEstatus('pendientes')} 
-                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'pendientes' ? 'bg-amber-600 text-white' : 'text-slate-500 hover:text-slate-300'}`}
+                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'pendientes' ? 'bg-warning/10 text-warning' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 Pendientes ({registrosProcesados?.filter(r=>r.exportado===0).length || 0})
               </button>
               <button 
                 type="button"
                 onClick={() => setFiltroEstatus('exportados')} 
-                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'exportados' ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:text-slate-300'}`}
+                className={`px-2.5 py-1 rounded transition-colors ${filtroEstatus === 'exportados' ? 'bg-success/10 text-success' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 Exportados ({registrosProcesados?.filter(r=>r.exportado===1).length || 0})
               </button>
@@ -337,16 +330,16 @@ export default function AuditoriaCaptura() {
               onClick={handleReexportarTodo}
               disabled={!registrosProcesados || registrosProcesados.length === 0}
               variant="outline"
-              className="border-slate-700 text-slate-300 hover:bg-slate-800 font-bold gap-2 text-xs"
+              className="border-border text-foreground hover:bg-accent font-medium gap-2 text-xs"
               title="Descargar historial completo de este día como respaldo"
             >
-              <FileSpreadsheet className="w-4 h-4 text-indigo-400" />
+              <FileSpreadsheet className="w-4 h-4 text-primary" />
               Re-descargar Día (Respaldo)
             </Button>
             <Button 
               onClick={handleExportarPendientes} 
               disabled={!registrosProcesados || registrosProcesados.filter(r=>r.exportado===0).length === 0}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold gap-2 shadow-lg shadow-emerald-500/20 active:scale-95 text-xs"
+              className="bg-success/10 hover:bg-success/10 text-foreground font-medium gap-2 text-xs"
               title="Exportar únicamente los pendientes del día seleccionado"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -354,7 +347,7 @@ export default function AuditoriaCaptura() {
             </Button>
             <Button 
               onClick={handleExportarTodosLosPendientes} 
-              className="bg-purple-600 hover:bg-purple-500 text-white font-bold gap-2 shadow-lg shadow-purple-500/20 active:scale-95 text-xs"
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-medium gap-2 text-xs"
               title="Exportar todos los pendientes acumulados de cualquier fecha (Histórico)"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -365,24 +358,24 @@ export default function AuditoriaCaptura() {
         
         <div className="flex-1 overflow-x-auto p-2">
           <table className="w-full text-left text-sm border-collapse min-w-[800px]">
-            <thead className="bg-slate-950/80 sticky top-0 z-10 text-slate-500 text-[10px] uppercase font-black tracking-widest backdrop-blur-md">
+            <thead className="bg-background sticky top-0 z-10 text-muted-foreground text-xs font-semibold">
               <tr>
-                <th className="p-4 border-b border-slate-800/60">Estatus</th>
-                <th className="p-4 border-b border-slate-800/60">Hora / Usuario</th>
-                <th className="p-4 border-b border-slate-800/60 w-1/3">Producto</th>
-                <th className="p-4 border-b border-slate-800/60 text-center">Desglose</th>
-                <th className="p-4 border-b border-slate-800/60 text-center bg-indigo-500/5 text-indigo-400">Total SICAR</th>
-                <th className="p-4 border-b border-slate-800/60 text-right">Acciones</th>
+                <th className="p-4 border-b border-border">Estatus</th>
+                <th className="p-4 border-b border-border">Hora / Usuario</th>
+                <th className="p-4 border-b border-border w-1/3">Producto</th>
+                <th className="p-4 border-b border-border text-center">Desglose</th>
+                <th className="p-4 border-b border-border text-center bg-primary/5 text-primary">Total SICAR</th>
+                <th className="p-4 border-b border-border text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr><td colSpan="6"><LoadingState label="Cargando auditoría…" /></td></tr>
               ) : registrosFiltrados?.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="text-center py-20">
-                    <Box className="w-12 h-12 text-slate-700 mx-auto mb-3" />
-                    <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">No hay capturas para los filtros seleccionados.</p>
+                    <Box className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                    <p className="text-muted-foreground font-medium text-xs">No hay capturas para los filtros seleccionados.</p>
                   </td>
                 </tr>
               ) : (
@@ -390,50 +383,50 @@ export default function AuditoriaCaptura() {
                   const esConsumo = r.tipo_uso === 'CONSUMO'
                   const esExportado = r.exportado === 1
                   return (
-                    <tr key={r.id} className={`hover:bg-slate-800/30 transition-colors ${esExportado ? 'opacity-50 grayscale' : ''}`}>
+                    <tr key={r.id} className={`hover:bg-accent transition-colors ${esExportado ? 'opacity-50 grayscale' : ''}`}>
                       <td className="p-4 align-middle">
                         {esExportado ? (
-                          <span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-md border border-emerald-500/20 w-fit">
+                          <span className="flex items-center gap-1 text-xs font-semibold text-success bg-success/10 px-2 py-1 rounded-md border border-success/20 w-fit">
                             <CheckCircle2 className="w-3 h-3" /> Exportado
                           </span>
                         ) : esConsumo ? (
-                          <span className="text-[9px] font-black uppercase tracking-widest text-amber-500 bg-amber-500/10 px-2 py-1 rounded-md border border-amber-500/20 w-fit">
+                          <span className="text-xs font-semibold text-warning bg-warning/10 px-2 py-1 rounded-md border border-warning/20 w-fit">
                             Consumo Interno
                           </span>
                         ) : (
-                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 bg-slate-800 px-2 py-1 rounded-md border border-slate-700 w-fit">
+                          <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-1 rounded-md border border-border w-fit">
                             Pendiente
                           </span>
                         )}
                       </td>
                       <td className="p-4 align-middle">
-                        <div className="font-bold text-slate-300 text-xs">{new Date(r.fecha).toLocaleTimeString()}</div>
-                        <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest">👤 {r.capturista || 'Sistema'}</div>
+                        <div className="font-medium text-foreground text-xs">{new Date(r.fecha).toLocaleTimeString()}</div>
+                        <div className="text-xs font-semibold text-muted-foreground">👤 {r.capturista || 'Sistema'}</div>
                       </td>
                       <td className="p-4 align-middle">
-                        <div className="font-black text-slate-200 text-sm leading-snug tracking-tight mb-1">{r.descripcion_cache || r.descripcion_actual || 'Producto Manual'}</div>
+                        <div className="font-semibold text-foreground text-sm leading-snug tracking-tight mb-1">{r.descripcion_cache || r.descripcion_actual || 'Producto Manual'}</div>
                         <div className="flex gap-2">
-                          <span className="bg-slate-950/50 text-slate-400 border border-slate-700/50 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold flex items-center gap-1 w-fit">
+                          <span className="bg-background text-muted-foreground border border-border px-1.5 py-0.5 rounded text-xs font-mono font-medium flex items-center gap-1 w-fit">
                             <ScanBarcode className="w-3 h-3" /> {r.codigo}
                           </span>
-                          <span className="text-[9px] text-slate-500 font-bold border border-slate-700/50 px-1.5 py-0.5 rounded">SICAR: {r.clave_sicar}</span>
+                          <span className="text-xs text-muted-foreground font-medium border border-border px-1.5 py-0.5 rounded">SICAR: {r.clave_sicar}</span>
                         </div>
                       </td>
                       <td className="p-4 align-middle">
                         <div className="flex items-center justify-center gap-3 text-xs">
                           <div className="text-center" title="Bultos x Factor">
-                            <div className="font-mono text-indigo-400 font-bold">{r.cajasTotal}</div>
-                            <div className="text-[8px] uppercase tracking-widest text-slate-500">Cajas</div>
+                            <div className="font-mono text-primary font-medium">{r.cajasTotal}</div>
+                            <div className="text-xs text-muted-foreground">Cajas</div>
                           </div>
-                          <span className="text-slate-600 font-black">+</span>
+                          <span className="text-muted-foreground font-semibold">+</span>
                           <div className={`text-center transition-all ${swIncluirFisico ? '' : 'opacity-30'}`} title="Existencia en Estante">
-                            <div className={`font-mono font-bold ${swIncluirFisico ? 'text-emerald-400' : 'text-slate-500'}`}>{r.fisico}</div>
-                            <div className="text-[8px] uppercase tracking-widest text-slate-500">Repisa</div>
+                            <div className={`font-mono font-medium ${swIncluirFisico ? 'text-success' : 'text-muted-foreground'}`}>{r.fisico}</div>
+                            <div className="text-xs text-muted-foreground">Repisa</div>
                           </div>
                         </div>
                       </td>
-                      <td className="p-4 align-middle text-center bg-indigo-500/5">
-                        <div className="font-black text-2xl text-indigo-400 drop-shadow-md">
+                      <td className="p-4 align-middle text-center bg-primary/5">
+                        <div className="font-semibold text-2xl text-primary">
                           {r.totalCalculado}
                         </div>
                       </td>
@@ -441,7 +434,7 @@ export default function AuditoriaCaptura() {
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-xl w-8 h-8"
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-xl w-8 h-8"
                           onClick={() => handleDescartar(r.id)}
                           title="Descartar captura"
                         >
@@ -460,21 +453,21 @@ export default function AuditoriaCaptura() {
       {/* Modal Historial de Descargas */}
       <Dialog open={modalHistorial} onOpenChange={setModalHistorial}>
         <DialogContent
-          className="glass-panel max-h-[85dvh] max-w-4xl overflow-hidden border-purple-500/30 bg-slate-950 p-0"
+          className="border border-border bg-card max-h-[85dvh] max-w-4xl overflow-hidden border-primary/30 bg-background p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             historyDialogTriggerRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-5 border-b border-slate-800 bg-slate-900/80 flex justify-between items-center shrink-0">
+            <div className="p-5 border-b border-border bg-card flex justify-between items-center shrink-0">
               <div className="flex items-center gap-3">
-                <div className="bg-purple-500/20 p-2 rounded-xl text-purple-400">
+                <div className="bg-primary/20 p-2 rounded-xl text-primary">
                   <History className="w-6 h-6" />
                 </div>
                 <DialogHeader>
-                  <DialogTitle className="text-lg font-black text-slate-100 uppercase tracking-tight">Historial de Descargas (Logs)</DialogTitle>
-                  <DialogDescription className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Registro de archivos exportados e imprevistos</DialogDescription>
+                  <DialogTitle className="text-lg font-semibold text-foreground tracking-tight">Historial de Descargas (Logs)</DialogTitle>
+                  <DialogDescription className="text-xs font-medium text-muted-foreground">Registro de archivos exportados e imprevistos</DialogDescription>
                 </DialogHeader>
               </div>
               <Button 
@@ -482,7 +475,7 @@ export default function AuditoriaCaptura() {
                 size="icon" 
                 aria-label="Cerrar historial de descargas"
                 onClick={() => setModalHistorial(false)}
-                className="text-slate-400 hover:text-slate-100 rounded-xl"
+                className="text-muted-foreground hover:text-foreground rounded-xl"
               >
                 <X className="w-5 h-5" />
               </Button>
@@ -490,50 +483,50 @@ export default function AuditoriaCaptura() {
 
             <div className="p-6 overflow-y-auto flex-1">
               <table className="w-full text-left text-sm border-collapse">
-                <thead className="bg-slate-900 sticky top-0 z-10 text-slate-400 text-[10px] uppercase font-black tracking-widest">
+                <thead className="bg-card sticky top-0 z-10 text-muted-foreground text-xs font-semibold">
                   <tr>
-                    <th className="p-3 border-b border-slate-800">Fecha Descarga</th>
-                    <th className="p-3 border-b border-slate-800">Fecha Captura</th>
-                    <th className="p-3 border-b border-slate-800">Usuario</th>
-                    <th className="p-3 border-b border-slate-800">Tipo</th>
-                    <th className="p-3 border-b border-slate-800 text-center">Registros</th>
-                    <th className="p-3 border-b border-slate-800 text-right">Acción</th>
+                    <th className="p-3 border-b border-border">Fecha Descarga</th>
+                    <th className="p-3 border-b border-border">Fecha Captura</th>
+                    <th className="p-3 border-b border-border">Usuario</th>
+                    <th className="p-3 border-b border-border">Tipo</th>
+                    <th className="p-3 border-b border-border text-center">Registros</th>
+                    <th className="p-3 border-b border-border text-right">Acción</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-border">
                   {loadingDescargas ? (
                     <tr><td colSpan="6"><LoadingState compact label="Cargando descargas…" className="py-12" /></td></tr>
                   ) : !historialDescargas || historialDescargas.length === 0 ? (
                     <tr><td colSpan="6"><EmptyState title="Sin registros de descargas previas" className="min-h-32" /></td></tr>
                   ) : (
                     historialDescargas.map(log => (
-                      <tr key={log.id} className="hover:bg-slate-900/50 transition-colors">
-                        <td className="p-3 font-mono font-bold text-xs text-slate-300">
+                      <tr key={log.id} className="hover:bg-accent transition-colors">
+                        <td className="p-3 font-mono font-medium text-xs text-foreground">
                           {new Date(log.fecha_descarga).toLocaleString()}
                         </td>
-                        <td className="p-3 font-mono text-xs text-purple-400 font-bold">
+                        <td className="p-3 font-mono text-xs text-primary font-medium">
                           {log.fecha_captura}
                         </td>
-                        <td className="p-3 text-xs text-slate-300 font-bold">
+                        <td className="p-3 text-xs text-foreground font-medium">
                           👤 {log.capturista || 'Admin'}
                         </td>
                         <td className="p-3 text-xs">
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest border ${
+                          <span className={`px-2 py-0.5 rounded text-xs font-semibold   border ${
                             log.tipo_exportacion === 'PENDIENTES_SICAR' 
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                            : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                            ? 'bg-success/10 text-success border-success/20'
+                            : 'bg-primary/10 text-primary border-primary/20'
                           }`}>
                             {log.tipo_exportacion}
                           </span>
                         </td>
-                        <td className="p-3 text-center font-mono font-black text-slate-100 text-base">
+                        <td className="p-3 text-center font-mono font-semibold text-foreground text-base">
                           {log.total_registros}
                         </td>
                         <td className="p-3 text-right">
                           <Button 
                             size="sm"
                             variant="outline"
-                            className="bg-slate-900 border-slate-700 hover:bg-purple-600 hover:text-white text-purple-300 text-xs font-bold gap-1 rounded-xl"
+                            className="bg-card border-border hover:bg-primary/90 hover:text-primary-foreground text-primary text-xs font-medium gap-1 rounded-xl"
                             onClick={() => {
                               setFecha(log.fecha_captura)
                               setModalHistorial(false)
@@ -555,28 +548,28 @@ export default function AuditoriaCaptura() {
       {/* Modal Logs del Sistema */}
       <Dialog open={modalLogsSistema} onOpenChange={setModalLogsSistema}>
         <DialogContent
-          className="glass-panel max-h-[85dvh] max-w-5xl overflow-hidden border-indigo-500/30 bg-slate-950 p-0"
+          className="border border-border bg-card max-h-[85dvh] max-w-5xl overflow-hidden border-primary/30 bg-background p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             logsDialogTriggerRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-5 border-b border-slate-800 bg-slate-900/80 flex justify-between items-center shrink-0">
+            <div className="p-5 border-b border-border bg-card flex justify-between items-center shrink-0">
               <div className="flex items-center gap-3">
-                <div className="bg-indigo-500/20 p-2 rounded-xl text-indigo-400">
-                  <i className="bi bi-journal-text text-xl"></i>
+                <div className="bg-primary/20 p-2 rounded-xl text-primary">
+                  <ScrollText aria-hidden="true" className="h-6 w-6" />
                 </div>
                 <DialogHeader>
-                  <DialogTitle className="text-lg font-black text-slate-100 uppercase tracking-tight">Logs del Sistema</DialogTitle>
-                  <DialogDescription className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Historial completo de acciones</DialogDescription>
+                  <DialogTitle className="text-lg font-semibold text-foreground tracking-tight">Logs del Sistema</DialogTitle>
+                  <DialogDescription className="text-xs font-medium text-muted-foreground">Historial completo de acciones</DialogDescription>
                 </DialogHeader>
               </div>
               <Button 
                 variant="ghost" size="icon" 
                 aria-label="Cerrar logs del sistema"
                 onClick={() => setModalLogsSistema(false)}
-                className="text-slate-400 hover:text-slate-100 rounded-xl"
+                className="text-muted-foreground hover:text-foreground rounded-xl"
               >
                 <X className="w-5 h-5" />
               </Button>
@@ -584,47 +577,47 @@ export default function AuditoriaCaptura() {
 
             <div className="p-0 overflow-y-auto flex-1 custom-scrollbar">
               <table className="w-full text-left text-sm border-collapse">
-                <thead className="bg-slate-900 sticky top-0 z-10 text-slate-400 text-[10px] uppercase font-black tracking-widest">
+                <thead className="bg-card sticky top-0 z-10 text-muted-foreground text-xs font-semibold">
                   <tr>
-                    <th className="p-4 pl-6 border-b border-slate-800">Fecha / Hora</th>
-                    <th className="p-4 border-b border-slate-800">Usuario</th>
-                    <th className="p-4 border-b border-slate-800 text-center">Módulo</th>
-                    <th className="p-4 border-b border-slate-800 text-center">Acción</th>
-                    <th className="p-4 pr-6 border-b border-slate-800">Detalles</th>
+                    <th className="p-4 pl-6 border-b border-border">Fecha / Hora</th>
+                    <th className="p-4 border-b border-border">Usuario</th>
+                    <th className="p-4 border-b border-border text-center">Módulo</th>
+                    <th className="p-4 border-b border-border text-center">Acción</th>
+                    <th className="p-4 pr-6 border-b border-border">Detalles</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-border">
                   {loadingLogs ? (
                     <tr><td colSpan="5"><LoadingState compact label="Cargando logs…" className="py-12" /></td></tr>
                   ) : !logsSistema || logsSistema.length === 0 ? (
                     <tr><td colSpan="5"><EmptyState title="Sin logs registrados" className="min-h-32" /></td></tr>
                   ) : (
                     logsSistema.map(log => {
-                      let colorAccion = 'text-slate-400'
-                      if(log.accion === 'LOGIN') colorAccion = 'text-blue-400'
-                      if(log.accion === 'VINCULAR') colorAccion = 'text-emerald-400'
-                      if(log.accion === 'REVINCULAR') colorAccion = 'text-orange-400'
-                      if(log.accion === 'DESCARGAR') colorAccion = 'text-purple-400'
+                      let colorAccion = 'text-muted-foreground'
+                      if(log.accion === 'LOGIN') colorAccion = 'text-primary'
+                      if(log.accion === 'VINCULAR') colorAccion = 'text-success'
+                      if(log.accion === 'REVINCULAR') colorAccion = 'text-warning'
+                      if(log.accion === 'DESCARGAR') colorAccion = 'text-primary'
 
                       return (
-                        <tr key={log.id} className="hover:bg-slate-900/50 transition-colors">
-                          <td className="p-4 pl-6 font-mono font-bold text-xs text-slate-400">
+                        <tr key={log.id} className="hover:bg-accent transition-colors">
+                          <td className="p-4 pl-6 font-mono font-medium text-xs text-muted-foreground">
                             {new Date(log.fecha).toLocaleString()}
                           </td>
-                          <td className="p-4 text-xs text-indigo-300 font-bold">
+                          <td className="p-4 text-xs text-primary font-medium">
                             {log.usuario || 'Sistema'}
                           </td>
                           <td className="p-4 text-center">
-                            <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+                            <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-0.5 rounded border border-border">
                               {log.modulo}
                             </span>
                           </td>
                           <td className="p-4 text-center">
-                            <span className={`text-[10px] font-black uppercase tracking-widest ${colorAccion}`}>
+                            <span className={`text-xs font-semibold   ${colorAccion}`}>
                               {log.accion}
                             </span>
                           </td>
-                          <td className="p-4 pr-6 text-xs text-slate-300">
+                          <td className="p-4 pr-6 text-xs text-foreground">
                             {log.detalles}
                           </td>
                         </tr>

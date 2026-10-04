@@ -8,6 +8,7 @@ import AppShell from './AppShell'
 import ThemeToggle from './ThemeToggle'
 
 let desktopViewport = false
+let legacyViewportAPI = false
 const desktopViewportListeners = new Set()
 
 beforeAll(() => {
@@ -17,14 +18,18 @@ beforeAll(() => {
       matches: query === '(min-width: 1024px)' ? desktopViewport : false,
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: (event, listener) => {
+      addListener: (listener) => {
+        if (query === '(min-width: 1024px)') desktopViewportListeners.add(listener)
+      },
+      removeListener: (listener) => {
+        if (query === '(min-width: 1024px)') desktopViewportListeners.delete(listener)
+      },
+      addEventListener: legacyViewportAPI ? undefined : (event, listener) => {
         if (query === '(min-width: 1024px)' && event === 'change') {
           desktopViewportListeners.add(listener)
         }
       },
-      removeEventListener: (event, listener) => {
+      removeEventListener: legacyViewportAPI ? undefined : (event, listener) => {
         if (query === '(min-width: 1024px)' && event === 'change') {
           desktopViewportListeners.delete(listener)
         }
@@ -51,13 +56,13 @@ function employee(permisos) {
   }
 }
 
-function renderShell(user = employee(['dashboard']), path = '/dashboard') {
+function renderShell(user = employee(['dashboard']), path = '/dashboard', children = <p>Contenido</p>) {
   saveSession({ token: 'signed-token', user })
 
   return render(
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
       <MemoryRouter initialEntries={[path]}>
-        <AppShell><p>Contenido</p></AppShell>
+        <AppShell>{children}</AppShell>
       </MemoryRouter>
     </ThemeProvider>,
   )
@@ -66,6 +71,7 @@ function renderShell(user = employee(['dashboard']), path = '/dashboard') {
 afterEach(() => {
   cleanup()
   desktopViewport = false
+  legacyViewportAPI = false
   clearSession()
   localStorage.removeItem('theme')
   document.documentElement.classList.remove('light', 'dark')
@@ -145,6 +151,22 @@ describe('AppShell', () => {
     expect(document.body.style.overflow).toBe('')
   })
 
+  it('closes reading options before the mobile navigation when Escape comes from the options', () => {
+    renderShell()
+    fireEvent.click(screen.getByRole('button', { name: /abrir navegación/i }))
+    const drawer = screen.getByRole('dialog', { name: /menú de aplicación/i })
+    const reading = within(drawer).getByRole('button', { name: /abrir opciones de lectura/i })
+    fireEvent.click(reading)
+    const normal = within(drawer).getByRole('button', { name: 'Normal' })
+    expect(normal).toHaveFocus()
+
+    fireEvent.keyDown(normal, { key: 'Escape' })
+
+    expect(drawer).toBeVisible()
+    expect(within(drawer).queryByRole('region', { name: /opciones de lectura/i })).not.toBeInTheDocument()
+    expect(reading).toHaveFocus()
+  })
+
   it('clears mobile modal state when the viewport becomes desktop sized', () => {
     renderShell()
     const trigger = screen.getByRole('button', { name: /abrir navegación/i })
@@ -155,6 +177,93 @@ describe('AppShell', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(document.getElementById('main-content').parentElement).not.toHaveAttribute('inert')
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it('closes the drawer at desktop width when matchMedia only exposes legacy listeners', () => {
+    legacyViewportAPI = true
+    renderShell()
+    const trigger = screen.getByRole('button', { name: /abrir navegación/i })
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    act(() => enterDesktopViewport())
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('searches only modules the current user can access', () => {
+    renderShell(employee(['dashboard', 'clientes']))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar módulos' }))
+
+    const search = screen.getByRole('combobox', { name: 'Buscar módulos' })
+    expect(search).toHaveFocus()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    expect(screen.queryByRole('option', { name: /inventario/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /gestión usuarios/i })).not.toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: 'folio' } })
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option', { name: /clientes/i })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('opens a module with the keyboard and updates the current navigation item', async () => {
+    renderShell(employee(['dashboard', 'bodega', 'clientes']))
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    const search = screen.getByRole('combobox', { name: 'Buscar módulos' })
+
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(screen.getByRole('option', { name: /inventario/i })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(search, { key: 'Enter' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ir a un módulo' })).not.toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /inventario/i })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('searches accents and useful names such as invoices', () => {
+    renderShell({ id: 1, usuario: 'admin', nombre: 'Administrador', rol: 'admin', permisos: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar módulos' }))
+    const search = screen.getByRole('combobox', { name: 'Buscar módulos' })
+
+    fireEvent.change(search, { target: { value: 'evolucion' } })
+    expect(screen.getByRole('option', { name: /evolución precios/i })).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'facturas' } })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    fireEvent.change(search, { target: { value: 'ningun modulo' } })
+    expect(screen.getByText('No encontramos ese módulo')).toBeInTheDocument()
+    expect(search).not.toHaveAttribute('aria-activedescendant')
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByRole('dialog', { name: 'Ir a un módulo' })).toBeInTheDocument()
+  })
+
+  it('returns focus to the module search control after Escape', async () => {
+    renderShell()
+    const trigger = screen.getByRole('button', { name: 'Buscar módulos' })
+    fireEvent.click(trigger)
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Buscar módulos' }), { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ir a un módulo' })).not.toBeInTheDocument())
+    expect(trigger).toHaveFocus()
+  })
+
+  it('preserves the Clientes Ctrl+K shortcut and offers Ctrl+Shift+K for modules', () => {
+    renderShell(employee(['clientes']), '/clientes')
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Ir a un módulo' })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true, shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Ir a un módulo' })).toBeInTheDocument()
+  })
+
+  it('does not capture shortcuts in editable fields or an existing dialog', () => {
+    const { unmount } = renderShell(employee(['dashboard']), '/dashboard', <input aria-label="Código" />)
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Código' }), { key: 'k', ctrlKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Ir a un módulo' })).not.toBeInTheDocument()
+
+    unmount()
+    renderShell(employee(['dashboard']), '/dashboard', <div role="dialog" data-state="open" aria-label="Editar producto">Producto</div>)
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Ir a un módulo' })).not.toBeInTheDocument()
   })
 })
 
@@ -173,5 +282,13 @@ describe('ThemeToggle', () => {
       expect(document.documentElement).toHaveClass('dark')
       expect(localStorage.getItem('theme')).toBe('dark')
     })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(document.documentElement).toHaveClass('light')
+      expect(document.documentElement).not.toHaveClass('dark')
+      expect(localStorage.getItem('theme')).toBe('light')
+    })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
 })

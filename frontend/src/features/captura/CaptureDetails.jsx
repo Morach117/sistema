@@ -3,11 +3,11 @@ const PIECE_MARKER = '➔ PIEZA:'
 
 function CaptureLabel({ children, tone }) {
   const color = tone === 'box'
-    ? 'bg-indigo-500/20 text-indigo-400'
-    : 'bg-emerald-500/20 text-emerald-400'
+    ? 'bg-accent text-primary'
+    : 'bg-success/10 text-success'
 
   return (
-    <span className={`${color} mr-1 rounded px-2 py-0.5 font-mono text-[10px] uppercase`}>
+    <span className={`${color} mr-1 rounded px-2 py-0.5 text-xs font-medium`}>
       {children}
     </span>
   )

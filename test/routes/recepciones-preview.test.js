@@ -115,6 +115,34 @@ test('preview-upload uses the remision provider when summarizing Tony XML discou
   assert.equal(response.body.preview[0].resumen.costoTotal, 110.2);
 });
 
+test('preview-upload applies MANUAL 5% without IVA to captured CSV costs', async () => {
+  const app = buildApp({
+    async execute(sql, params) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (/SELECT id, estado FROM historial_remisiones WHERE numero_remision = \? LIMIT 1/i.test(normalized)) {
+        assert.deepEqual(params, ['M100']);
+        return [[], []];
+      }
+      assert.fail(`unexpected SQL: ${normalized}`);
+    },
+    async getConnection() {
+      assert.fail('preview must not open a write transaction');
+    }
+  });
+
+  const response = await request(app)
+    .post('/api/recepciones/preview-upload')
+    .set('Authorization', `Bearer ${authToken()}`)
+    .attach('archivo_factura', Buffer.from(
+      'REMISION,CODIGO,DESCRIPCION,CANTIDAD,COSTO\nM-100,SKU-MANUAL,Captura manual,1,100\n'
+    ), { filename: 'manual.csv', contentType: 'text/csv' });
+
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.body.preview[0].proveedor, 'MANUAL');
+  assert.equal(response.body.preview[0].items[0].costo_unitario, 100);
+  assert.equal(response.body.preview[0].resumen.costoTotal, 95);
+});
+
 test('inventory export excludes physical count by default and includes it when incluir_fisico is true', async () => {
   const app = buildApp({
     async execute(sql) {

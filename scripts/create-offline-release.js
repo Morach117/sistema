@@ -91,6 +91,8 @@ function copyReleaseTree(sourceRoot, destinationRoot, outputRoot) {
     '.git',
     '.codex-remote-attachments',
     'graphify-out',
+    '.playwright',
+    '.playwright-cli',
     'node_modules',
     'artifacts',
     'backups',
@@ -112,6 +114,11 @@ function copyReleaseTree(sourceRoot, destinationRoot, outputRoot) {
       }
 
       if (normalizedSource === path.join(sourceRoot, 'frontend', 'node_modules')) {
+        return false;
+      }
+
+      if (path.dirname(normalizedSource) === path.join(sourceRoot, 'frontend')
+        && /^\.(?:ui|design)-review-/.test(path.basename(normalizedSource))) {
         return false;
       }
 

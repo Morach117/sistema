@@ -15,6 +15,7 @@ export function providerKind(value) {
   if (provider.includes('PAOLA') || provider.includes('OPERADORA')) return 'PAOLA'
   if (provider.includes('TONY')) return 'TONY'
   if (provider.includes('OPTIVOSA')) return 'OPTIVOSA'
+  if (provider.includes('MEGAMER')) return 'MEGAMER'
   if (provider.includes('SINDESC')) return 'SINDESC'
   return 'MANUAL'
 }
@@ -52,7 +53,7 @@ export function resolveDiscount({ proveedor, aplicaDescuento, aplicaDescuentoMan
   }
 
   const provider = providerKind(proveedor)
-  if (provider === 'PAOLA') return { aplica: true, porcentaje: numeric(porcentaje), origen: 'proveedor' }
+  if (provider === 'PAOLA' || provider === 'MANUAL') return { aplica: true, porcentaje: numeric(porcentaje), origen: 'proveedor' }
   if (provider === 'TONY') {
     return {
       aplica: enabled(aplicaDescuento),
@@ -64,9 +65,14 @@ export function resolveDiscount({ proveedor, aplicaDescuento, aplicaDescuentoMan
 }
 
 export function calculateCost(item, { proveedor, porcentaje = 5 } = {}) {
-  const cost = numeric(item?.costo_unitario ?? item?.costo_bruto ?? item?.costo)
-  const vatRate = numeric(item?.iva_tasa) || (enabled(item?.aplica_iva) ? 0.16 : 0)
-  const costWithVat = enabled(item?.costo_incluye_iva) ? cost : round(cost * (1 + vatRate))
+  const cost = round(item?.costo_unitario ?? item?.costo_bruto ?? item?.costo)
+  const provider = providerKind(item?.proveedor || proveedor)
+  const excludesVat = provider === 'MANUAL' || enabled(item?.aplica_descuento_manual)
+  const alreadyIncludesVat = !excludesVat && enabled(item?.costo_incluye_iva ?? item?.source?.costoIncluyeIva)
+  const vatRate = excludesVat
+    ? 0
+    : numeric(item?.iva_tasa ?? item?.source?.ivaDetectado) || (alreadyIncludesVat || enabled(item?.aplica_iva) ? 0.16 : 0)
+  const costWithVat = excludesVat || alreadyIncludesVat ? cost : round(cost * (1 + vatRate))
   const discount = resolveDiscount({
     proveedor: item?.proveedor || proveedor,
     aplicaDescuento: item?.aplica_descuento,
@@ -77,7 +83,18 @@ export function calculateCost(item, { proveedor, porcentaje = 5 } = {}) {
     ? round(costWithVat * (1 - discount.porcentaje / 100))
     : costWithVat
 
-  return { costoBase: cost, costoConIva: costWithVat, costoFinal: finalCost, descuento: discount }
+  return {
+    costoBase: cost,
+    costoConIva: costWithVat,
+    costoFinal: finalCost,
+    iva: {
+      detectado: alreadyIncludesVat || vatRate > 0,
+      porcentaje: vatRate,
+      aplicado: vatRate > 0 && !alreadyIncludesVat,
+      yaIncluido: alreadyIncludesVat,
+    },
+    descuento: discount,
+  }
 }
 
 export function priceComparison(item, finalCost) {

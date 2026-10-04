@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import axios from '@/lib/api'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,9 +12,10 @@ import {
 import EmptyState from '@/components/ui/EmptyState'
 import LoadingState from '@/components/ui/LoadingState'
 import CaptureDetails from '@/features/captura/CaptureDetails'
-import { BoxSelect, RotateCcw, Link2, ArrowRight, Trash2, X, Settings } from 'lucide-react'
+import { BoxSelect, RotateCcw, Link2, ArrowRight, Trash2, X, Settings, ScanBarcode, CheckCircle2 } from 'lucide-react'
 import Swal from 'sweetalert2'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import '@/styles/operations.css'
 
 export default function CapturaInteligente() {
   const queryClient = useQueryClient()
@@ -282,7 +283,7 @@ export default function CapturaInteligente() {
       text: 'Se descartará esta captura.',
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#ef4444',
+      confirmButtonColor: 'hsl(var(--primary))',
       confirmButtonText: 'Eliminar'
     }).then(async (res) => {
       if (res.isConfirmed) {
@@ -460,41 +461,44 @@ export default function CapturaInteligente() {
   }
 
   return (
-    <div className="flex flex-col h-full gap-6 animate-in fade-in duration-500 pb-10 max-w-screen-2xl mx-auto w-full select-none">
+    <div className="page-workspace capture-workspace flex flex-col gap-6 pb-10 max-w-screen-2xl mx-auto w-full">
       
       {/* Encabezado */}
-      <Card className="glass-panel shrink-0 border-slate-800/60 bg-slate-900/40">
-        <CardContent className="p-6 flex justify-between items-center">
+      <header className="workspace-header">
           <div className="flex items-center gap-4">
-            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg ${isConsumo ? 'bg-gradient-to-br from-orange-500 to-amber-600 shadow-orange-500/20' : 'bg-gradient-to-br from-indigo-600 to-violet-600 shadow-indigo-500/20'}`}>
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${isConsumo ? 'bg-warning/10 text-warning' : 'bg-primary/10 text-primary'}`}>
               <BoxSelect className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-black tracking-tight text-slate-100 uppercase">Captura de Inventario</h1>
-              <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-widest">
-                {isConsumo ? 'Modo Consumo Interno (Uso)' : 'Modo Estándar Cajas / Sueltos'}
-              </span>
+              <p className="workspace-eyebrow">Inventario · {isConsumo ? 'Uso interno' : 'Cajas y piezas'}</p>
+              <h1 className="workspace-title">Captura de Inventario</h1>
+              <p className="workspace-description">Escanea, cuenta y confirma. Enter te lleva al siguiente campo.</p>
             </div>
           </div>
-          <Button variant="outline" className="gap-2 font-bold bg-slate-900/50 border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-slate-100 shadow-inner" onClick={() => queryClient.invalidateQueries(['captura_historial'])}>
+          <Button variant="outline" className="gap-2 font-medium bg-card border-border text-foreground hover:bg-accent hover:text-foreground" onClick={() => queryClient.invalidateQueries(['captura_historial'])}>
             <RotateCcw className="w-4 h-4" /> Actualizar Historial
           </Button>
-        </CardContent>
-      </Card>
+      </header>
+
+      <nav className="capture-flow" aria-label="Progreso de captura">
+        <span aria-current={estado !== 'CAPTURANDO' ? 'step' : undefined}><ScanBarcode aria-hidden="true" className="h-3.5 w-3.5" />Escanear código</span>
+        <span aria-current={estado === 'CAPTURANDO' && calcularTotal() <= 0 ? 'step' : undefined}><BoxSelect aria-hidden="true" className="h-3.5 w-3.5" />Capturar cantidades</span>
+        <span aria-current={estado === 'CAPTURANDO' && calcularTotal() > 0 ? 'step' : undefined}><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />Confirmar registro</span>
+      </nav>
 
       <div className="flex flex-col gap-6 shrink-0">
         
         {/* Paso 1: Código de Barras Principal */}
         <div className="flex flex-col md:flex-row gap-6">
-          <div className="w-full md:w-1/3">
-            <label htmlFor="capture-barcode" className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2 ml-1">
-              1. CÓDIGO DE BARRAS PRINCIPAL
+          <div className="capture-scanner w-full md:w-1/3">
+            <label htmlFor="capture-barcode" className="block text-xs font-semibold text-muted-foreground mb-2 ml-1">
+              Código de barras
             </label>
             <input 
               id="capture-barcode"
               ref={inputRef}
               type="text" 
-              className="w-full h-20 px-6 text-3xl font-mono font-black text-slate-100 bg-slate-950/60 border-2 border-slate-700 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 rounded-2xl transition-all shadow-inner outline-none placeholder:text-slate-600" 
+              className="w-full h-16 px-4 text-2xl font-mono font-semibold text-foreground bg-background border border-input focus:border-ring focus:ring-2 focus:ring-ring rounded-lg transition-colors outline-none placeholder:text-muted-foreground"
               placeholder="Escanear código..." 
               value={codigo}
               onChange={(e) => setCodigo(e.target.value)}
@@ -502,18 +506,19 @@ export default function CapturaInteligente() {
               disabled={estado !== 'ESPERA'}
               autoComplete="off"
             />
+            <p className="capture-scanner-hint"><kbd>Enter</kbd> Buscar código <span aria-hidden="true">·</span><kbd>Esc</kbd> Reiniciar</p>
           </div>
 
           {/* Tarjeta de Información e Identificación del Producto */}
-          <div className={`flex-1 border-2 rounded-2xl p-6 flex flex-col justify-center relative overflow-hidden transition-all shadow-inner ${
-            estado === 'ESPERA' ? 'bg-slate-900/40 border-slate-800' : 
-            estado === 'BUSCANDO' ? 'bg-indigo-900/20 border-indigo-500/40' :
-            isConsumo ? 'bg-orange-950/20 border-orange-500/40' : 'bg-indigo-950/20 border-indigo-500/40'
+          <div className={`capture-product-summary flex-1 border rounded-xl p-6 flex flex-col justify-center relative overflow-hidden transition-colors ${
+            estado === 'ESPERA' ? 'bg-card border-border' :
+            estado === 'BUSCANDO' ? 'bg-primary/10 border-primary/40' :
+            isConsumo ? 'bg-warning/10 border-warning/40' : 'bg-primary/10 border-primary/40'
           }`}>
-            <span className={`text-[10px] font-black uppercase tracking-widest mb-1 drop-shadow ${
-              estado === 'ESPERA' ? 'text-slate-500' :
-              estado === 'BUSCANDO' ? 'text-indigo-400' :
-              isConsumo ? 'text-orange-400' : 'text-indigo-400'
+            <span className={`text-xs font-semibold   mb-1  ${
+              estado === 'ESPERA' ? 'text-muted-foreground' :
+              estado === 'BUSCANDO' ? 'text-primary' :
+              isConsumo ? 'text-warning' : 'text-primary'
             }`}>
               {estado === 'ESPERA' ? 'ESPERANDO LECTURA DE CÓDIGO...' : 
                estado === 'BUSCANDO' ? 'CONSULTANDO CATÁLOGO...' :
@@ -521,9 +526,9 @@ export default function CapturaInteligente() {
                (datosProd?.factor > 1 ? 'CAJA IDENTIFICADA EN SISTEMA' : 'PIEZA / EMPAQUE DETECTADO')}
             </span>
             
-            <div className="text-2xl font-black text-slate-100 leading-tight flex items-center flex-wrap gap-3">
+            <div className="text-2xl font-semibold text-foreground leading-tight flex items-center flex-wrap gap-3">
               <div className="truncate">
-                {estado === 'ESPERA' || estado === 'BUSCANDO' ? '---' : 
+                {estado === 'ESPERA' ? 'Listo para escanear' : estado === 'BUSCANDO' ? 'Buscando tu producto…' :
                  datosProd?.nombre_suelto ? (
                    <CaptureDetails name={datosProd.nombre_suelto} />
                  ) : datosProd?.descripcion_caja}
@@ -533,7 +538,7 @@ export default function CapturaInteligente() {
                 <Button variant="ghost" size="sm" onClick={(event) => {
                   dialogReturnFocusRef.current = event.currentTarget
                   setModalRevincular(true)
-                }} className="ml-auto bg-slate-800/50 hover:bg-slate-700 text-slate-300 border border-slate-700 font-bold text-xs">
+                }} className="ml-auto bg-secondary hover:bg-accent text-foreground border border-border font-medium text-xs">
                   <RotateCcw className="w-3 h-3 mr-2" /> Corregir
                 </Button>
               )}
@@ -541,25 +546,25 @@ export default function CapturaInteligente() {
 
             {/* Franja Emergente de Vinculación de Pieza Suelta */}
             {mostrarVinculo && (
-              <div className="absolute inset-0 bg-slate-950/95 backdrop-blur-md flex items-center justify-between px-6 z-10 border border-amber-500/40 rounded-2xl animate-in fade-in">
+              <div className="capture-linking mt-4 bg-background p-4 border border-warning/40 rounded-xl">
                 <div className="flex-1 flex items-center gap-4">
-                    <div className="bg-amber-500/20 p-2.5 rounded-xl text-amber-400"><Link2 className="w-6 h-6" /></div>
+                    <div className="bg-warning/20 p-2.5 rounded-xl text-warning"><Link2 className="w-6 h-6" /></div>
                     <div className="flex-1">
-                        <label htmlFor="capture-loose-barcode" className="text-amber-400 font-extrabold text-xs block mb-1 tracking-wider uppercase">
-                          2. Escanea la Pieza Suelta que contiene este empaque (Opcional)
+                        <label htmlFor="capture-loose-barcode" className="text-warning font-semibold text-xs block mb-1">
+                          Vincular pieza suelta (opcional)
                         </label>
                         <input id="capture-loose-barcode" type="text"
                             ref={inputVinculoRef}
                             value={codigoSuelto}
                             onChange={(e) => setCodigoSuelto(e.target.value)}
                             onKeyDown={buscarVinculo}
-                            className="w-full h-11 px-4 font-mono font-bold border-2 border-amber-500/50 focus:border-amber-400 focus:ring-4 focus:ring-amber-500/20 bg-slate-900 rounded-xl outline-none text-slate-100 placeholder:text-slate-600 transition-all text-sm"
+                            className="w-full h-11 px-4 font-mono font-medium border border-warning/50 focus:border-ring focus:ring-2 focus:ring-ring bg-card rounded-xl outline-none text-foreground placeholder:text-muted-foreground transition-all text-sm"
                             placeholder="Escanea la pieza aquí..."
                         />
                     </div>
                 </div>
-                <Button variant="ghost" onClick={omitirVinculo} className="ml-4 text-xs font-bold text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 px-4 py-2 rounded-xl border border-amber-500/30 uppercase tracking-widest">
-                    Omitir ✖
+                <Button variant="ghost" onClick={omitirVinculo} className="ml-4 text-xs font-medium text-warning hover:text-warning hover:bg-warning/10 px-4 py-2 rounded-xl border border-warning/30">
+                    Es pieza individual
                 </Button>
               </div>
             )}
@@ -568,18 +573,18 @@ export default function CapturaInteligente() {
 
         {/* Zona Secuencial de Captura de Cantidades */}
         {estado === 'CAPTURANDO' && (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-end glass-panel bg-slate-900/60 p-6 rounded-[2rem] border-t border-t-indigo-500/30 animate-in slide-in-from-top-4 duration-300">
+          <div className="capture-quantities workspace-panel grid grid-cols-1 gap-5 rounded-xl border border-border bg-card p-5 md:grid-cols-3">
              
              {/* 1. PZ x Bulto (Factor) */}
-             <div className="col-span-1 md:col-span-3 relative">
-                <label htmlFor="capture-factor" className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2 text-center">
+             <div className="relative min-w-0">
+                <label htmlFor="capture-factor" className="block text-xs font-semibold text-muted-foreground mb-2 text-center">
                   1. PZ x BULTO (FACTOR)
                 </label>
                 <input 
                   id="capture-factor"
                   type="number" 
                   ref={inputFactorRef}
-                  className="w-full h-20 text-center text-4xl font-black text-slate-100 border-2 border-slate-700 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20 bg-slate-950/50 rounded-2xl transition-all outline-none disabled:opacity-30 disabled:bg-slate-950"
+                  className="w-full h-16 text-center text-3xl font-semibold text-foreground border border-input focus:border-ring focus:ring-2 focus:ring-ring bg-background rounded-lg transition-all outline-none disabled:opacity-50 disabled:bg-background"
                   value={factor}
                   onChange={e => setFactor(e.target.value)}
                   disabled={isConsumo}
@@ -590,7 +595,7 @@ export default function CapturaInteligente() {
                 {/* Botones rápidos de factores conocidos */}
                 {!isConsumo && factoresConocidos.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2 justify-center animate-in fade-in">
-                     <span className="w-full text-[9px] text-slate-500 font-bold uppercase tracking-widest text-center mb-1">
+                     <span className="w-full text-xs text-muted-foreground font-medium text-center mb-1">
                        Opciones Conocidas:
                      </span>
                      {factoresConocidos.map((f, idx) => (
@@ -604,7 +609,7 @@ export default function CapturaInteligente() {
                                inputBultosRef.current?.select()
                              }, 100)
                           }}
-                          className="px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-300 font-black text-sm rounded-xl border border-indigo-500/30 transition-all active:scale-95"
+                          className="px-3 py-1.5 bg-accent hover:bg-muted text-accent-foreground font-semibold text-sm rounded-lg border border-border transition-colors"
                         >
                           {f} pz
                         </button>
@@ -622,25 +627,25 @@ export default function CapturaInteligente() {
                         setModalGestionVariantes(true);
                         cargarVariantes();
                       }}
-                      className="text-[9px] font-bold text-slate-300 hover:text-white uppercase tracking-widest cursor-pointer select-none border border-slate-700/50 hover:bg-slate-800/50 px-3 py-1.5 rounded-lg transition-all flex items-center gap-2"
+                      className="text-xs font-medium text-foreground hover:text-foreground cursor-pointer select-none border border-border hover:bg-accent px-3 py-1.5 rounded-lg transition-all flex items-center gap-2"
                     >
-                      <Settings className="w-3.5 h-3.5 text-indigo-400" /> Gestionar Variantes (CRUD)
+                      <Settings className="w-3.5 h-3.5 text-primary" /> Gestionar presentaciones
                     </button>
                   </div>
                 )}
              </div>
 
              {/* 2. Bultos / Cajas */}
-             <div className="col-span-1 md:col-span-3 relative">
-                <div className="absolute -left-3 top-1/2 -translate-y-1/2 text-slate-600 font-black text-2xl hidden md:block">×</div>
-                <label htmlFor="capture-boxes" className="block text-[10px] font-extrabold text-indigo-400 uppercase tracking-widest mb-2 text-center drop-shadow">
+             <div className="relative min-w-0">
+                <div className="absolute -left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-semibold text-2xl hidden md:block">×</div>
+                <label htmlFor="capture-boxes" className="block text-xs font-semibold text-primary mb-2 text-center">
                   2. BULTOS / CAJAS
                 </label>
                 <input 
                   id="capture-boxes"
                   type="number" 
                   ref={inputBultosRef}
-                  className="w-full h-20 text-center text-5xl font-black text-indigo-400 border-2 border-indigo-500/40 bg-indigo-500/10 rounded-2xl focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/20 outline-none shadow-inner transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="w-full h-16 text-center text-3xl font-semibold text-foreground border border-input bg-background rounded-lg focus:border-ring focus:ring-2 focus:ring-ring outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   value={bultos}
                   onChange={e => setBultos(e.target.value)}
                   disabled={isConsumo}
@@ -650,16 +655,16 @@ export default function CapturaInteligente() {
              </div>
 
              {/* 3. Piezas Sueltas */}
-             <div className="col-span-1 md:col-span-2 relative">
-                <div className="absolute -left-3 top-1/2 -translate-y-1/2 text-slate-600 font-black text-2xl hidden md:block">+</div>
-                <label htmlFor="capture-loose-count" className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-widest mb-2 text-center">
+             <div className="relative min-w-0">
+                <div className="absolute -left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-semibold text-2xl hidden md:block">+</div>
+                <label htmlFor="capture-loose-count" className="block text-xs font-semibold text-muted-foreground mb-2 text-center">
                   3. SUELTOS (PZ)
                 </label>
                 <input 
                   id="capture-loose-count"
                   type="number" 
                   ref={inputExistenciaRef}
-                  className={`w-full h-20 text-center text-3xl font-black bg-slate-950/50 border-2 rounded-2xl outline-none transition-all shadow-inner ${isConsumo ? 'border-orange-500/50 text-orange-400 focus:border-orange-400 focus:ring-4 focus:ring-orange-500/20' : 'border-slate-700 text-slate-100 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/20'}`}
+                  className={`w-full h-16 text-center text-3xl font-semibold bg-background border rounded-lg outline-none transition-all ${isConsumo ? 'border-warning/50 text-warning focus:border-ring focus:ring-2 focus:ring-ring' : 'border-input text-foreground focus:border-ring focus:ring-2 focus:ring-ring'}`}
                   value={existencia}
                   onChange={e => setExistencia(e.target.value)}
                   onFocus={e => e.target.select()}
@@ -668,39 +673,39 @@ export default function CapturaInteligente() {
              </div>
 
              {/* Botón de Confirmación y Switch de Uso Interno */}
-             <div className="col-span-1 md:col-span-4 flex flex-col justify-end h-full gap-3 md:pl-2">
-                <div className="flex justify-end items-center pr-2">
-                   <label htmlFor="capture-internal-use" className="flex items-center cursor-pointer select-none">
-                      <span className="text-[10px] font-black text-slate-400 hover:text-orange-400 tracking-widest mr-3 transition-colors uppercase">
+             <div className="flex min-w-0 flex-col gap-4 border-t border-border pt-4 md:col-span-3 md:flex-row md:items-center md:justify-between">
+                <div className="flex items-center">
+                   <label htmlFor="capture-internal-use" className="flex min-h-11 items-center cursor-pointer select-none">
+                      <span className="text-xs font-semibold text-muted-foreground hover:text-warning mr-3 transition-colors">
                         ¿ES PARA USO INTERNO?
                       </span>
                       <input 
                         id="capture-internal-use"
                         type="checkbox" 
-                        className="toggle toggle-warning toggle-sm border-orange-500/50 bg-orange-500/20" 
+                        className="h-5 w-5 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                         checked={isConsumo} 
                         onChange={e => handleToggleConsumo(e.target.checked)} 
                       />
                    </label>
                 </div>
                 
-                <div className="flex gap-2">
-                  <Button variant="outline" className="h-20 w-16 rounded-2xl border-2 border-slate-700 bg-slate-800/50 text-slate-400 hover:bg-slate-700 hover:text-slate-100 shadow-inner" onClick={resetear}>
+                <div className="flex min-w-0 gap-2">
+                  <Button variant="outline" aria-label="Reiniciar captura" className="h-14 w-14 shrink-0 rounded-lg" onClick={resetear}>
                     <RotateCcw className="w-6 h-6" />
                   </Button>
                   <Button 
-                    className={`flex-1 h-20 rounded-2xl font-black text-xl transition-all active:scale-95 text-white ${
+                    className={`min-h-14 min-w-0 flex-1 gap-4 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:min-w-60 ${
                       calcularTotal() > 0 
-                      ? (isConsumo ? 'bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 shadow-lg shadow-orange-500/30' : 'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 shadow-lg shadow-indigo-500/30') 
-                      : 'bg-slate-800 text-slate-600 opacity-50 cursor-not-allowed shadow-none'
+                      ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                      : 'bg-secondary text-muted-foreground cursor-not-allowed shadow-none'
                     }`}
                     disabled={calcularTotal() <= 0 || guardarMutation.isPending}
                     onClick={confirmarGuardar}
                   >
-                    {guardarMutation.isPending ? <LoadingState compact label="Guardando…" className="py-0 text-white" /> : isConsumo ? 'REGISTRAR USO' : 'CONFIRMAR (Enter)'}
-                    <div className="ml-auto bg-black/30 px-3 py-2 rounded-xl flex flex-col items-center leading-none border border-white/10">
-                      <span className="text-[8px] font-black uppercase tracking-widest opacity-80 mb-0.5 text-white">TOTAL</span>
-                      <span className="font-mono text-2xl text-white">{calcularTotal()}</span>
+                    {guardarMutation.isPending ? <LoadingState compact label="Guardando…" className="py-0 text-primary-foreground" /> : isConsumo ? 'REGISTRAR USO' : 'CONFIRMAR (Enter)'}
+                    <div className="ml-auto flex shrink-0 flex-col items-center leading-none text-inherit">
+                      <span className="text-xs font-semibold opacity-80 mb-0.5">TOTAL</span>
+                      <span className="font-mono text-2xl">{calcularTotal()}</span>
                     </div>
                   </Button>
                 </div>
@@ -711,57 +716,55 @@ export default function CapturaInteligente() {
       </div>
 
       {/* Historial del día */}
-      <Card className="glass-panel flex-1 min-h-0 flex flex-col overflow-hidden border-slate-800/60 bg-slate-900/40">
-        <div className="px-6 py-4 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-center shrink-0">
-           <span className="font-black text-slate-300 text-[10px] uppercase tracking-widest">
-             Historial de Capturas de Hoy
-           </span>
-           <span className="bg-indigo-500/10 text-indigo-400 px-3 py-1 rounded-lg text-xs font-mono font-black border border-indigo-500/20 shadow-sm">
+      <Card className="workspace-panel border border-border bg-card flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="capture-history-heading shrink-0">
+           <div><h2>Capturas de hoy</h2><p>Revisa los registros y corrige una vinculación si hace falta.</p></div>
+           <span className="bg-primary/10 text-primary px-3 py-1 rounded-lg text-xs font-mono font-semibold border border-primary/20">
              {historial?.length || 0} registros
            </span>
         </div>
-        <div className="flex-1 overflow-y-auto p-2">
+        <div className="flex-1 overflow-auto p-2">
            <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-900/80 backdrop-blur-md sticky top-0 z-10 text-slate-500 text-[10px] uppercase font-black tracking-widest">
+              <thead className="bg-card sticky top-0 z-10 text-muted-foreground text-xs font-semibold">
                   <tr>
-                    <th className="p-4 border-b border-slate-800/60 w-36">CÓDIGO</th>
-                    <th className="p-4 border-b border-slate-800/60">DESCRIPCIÓN</th>
-                    <th className="p-4 border-b border-slate-800/60 text-center w-36">USUARIO</th>
-                    <th className="p-4 border-b border-slate-800/60 text-center w-28">TIPO USO</th>
-                    <th className="p-4 border-b border-slate-800/60 text-center w-28">CANTIDAD TOTAL</th>
-                    <th className="p-4 border-b border-slate-800/60 text-right w-24">ACCIONES</th>
+                    <th className="p-4 border-b border-border w-36">CÓDIGO</th>
+                    <th className="p-4 border-b border-border">DESCRIPCIÓN</th>
+                    <th className="p-4 border-b border-border text-center w-36">USUARIO</th>
+                    <th className="p-4 border-b border-border text-center w-28">TIPO USO</th>
+                    <th className="p-4 border-b border-border text-center w-28">CANTIDAD TOTAL</th>
+                    <th className="p-4 border-b border-border text-right w-24">ACCIONES</th>
                  </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-border">
                  {loadingHistorial ? (
                    <tr><td colSpan="6"><LoadingState compact label="Cargando historial…" className="py-12" /></td></tr>
                  ) : historial?.length === 0 ? (
-                   <tr><td colSpan="6" className="text-center py-12 text-slate-500 font-bold uppercase tracking-widest text-[10px]">Sin registros hoy</td></tr>
+                   <tr><td colSpan="6" className="text-center py-12 text-muted-foreground font-medium text-xs">Sin registros hoy</td></tr>
                  ) : (
                    historial?.map((h) => {
                      const isExportado = Number(h.exportado) === 1
                      return (
-                     <tr key={h.id} className={`transition-colors ${isExportado ? 'bg-slate-950/40 text-slate-400 opacity-75' : 'hover:bg-slate-800/30'}`}>
-                       <td className={`p-4 font-mono font-black text-xs ${isExportado ? 'text-slate-400' : 'text-slate-300'}`}>{h.codigo}</td>
-                       <td className={`p-4 font-black text-sm ${isExportado ? 'text-slate-400' : 'text-slate-100'}`}>
+                     <tr key={h.id} className={`transition-colors ${isExportado ? 'bg-background text-muted-foreground opacity-75' : 'hover:bg-accent'}`}>
+                       <td className={`p-4 font-mono font-semibold text-xs ${isExportado ? 'text-muted-foreground' : 'text-foreground'}`}>{h.codigo}</td>
+                       <td className={`p-4 font-semibold text-sm ${isExportado ? 'text-muted-foreground' : 'text-foreground'}`}>
                          {h.descripcion_cache || h.descripcion_actual}
                        </td>
-                       <td className="p-4 text-center text-xs font-bold text-indigo-300">
+                       <td className="p-4 text-center text-xs font-medium text-primary">
                          {h.capturista || 'Sistema'}
                        </td>
                        <td className="p-4 text-center">
-                         <span className={`px-2 py-0.5 rounded-md text-[9px] uppercase tracking-widest font-black border ${h.tipo_uso === 'CONSUMO' ? 'bg-orange-500/10 text-orange-400 border-orange-500/20' : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'}`}>
+                         <span className={`px-2 py-0.5 rounded-md text-xs   font-semibold border ${h.tipo_uso === 'CONSUMO' ? 'bg-warning/10 text-warning border-warning/20' : 'bg-primary/10 text-primary border-primary/20'}`}>
                            {h.tipo_uso}
                          </span>
                        </td>
-                       <td className={`p-4 text-center font-black text-lg ${isExportado ? 'text-slate-400' : 'text-slate-100'}`}>
+                       <td className={`p-4 text-center font-semibold text-lg ${isExportado ? 'text-muted-foreground' : 'text-foreground'}`}>
                          {h.total_unidades !== undefined ? h.total_unidades : ((parseFloat(h.cantidad_bultos) * parseFloat(h.factor)) + parseFloat(h.existencia))}
                        </td>
                        <td className="p-4 text-right space-x-1">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-orange-400 hover:text-orange-300 hover:bg-orange-500/20" title="Corregir Vínculo" onClick={(event) => abrirModalRevincular(h, event.currentTarget)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-warning hover:text-warning hover:bg-warning/20" title="Corregir Vínculo" onClick={(event) => abrirModalRevincular(h, event.currentTarget)}>
                            <Link2 className="w-4 h-4" />
                          </Button>
-                         <Button variant="ghost" size="icon" className="h-8 w-8 text-red-400 hover:text-red-300 hover:bg-red-500/20" title="Eliminar Registro" onClick={() => eliminarHistorial(h.id)}>
+                         <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/20" title="Eliminar Registro" onClick={() => eliminarHistorial(h.id)}>
                            <Trash2 className="w-4 h-4" />
                          </Button>
                        </td>
@@ -782,21 +785,21 @@ export default function CapturaInteligente() {
         }
       }}>
         <DialogContent
-          className="max-w-md overflow-hidden border-slate-700 bg-slate-900 p-0"
+          className="max-w-md overflow-hidden border-border bg-card p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-800/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-secondary flex justify-between items-start">
               <DialogHeader>
-              <DialogTitle className="font-black text-xl text-slate-100 flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-orange-400" /> Corregir Vinculación
+              <DialogTitle className="font-semibold text-xl text-foreground flex items-center gap-2">
+                <RotateCcw className="w-5 h-5 text-warning" /> Corregir Vinculación
               </DialogTitle>
               <DialogDescription className="sr-only">Escanea la pieza correcta y confirma su factor.</DialogDescription>
               </DialogHeader>
-              <button type="button" aria-label="Cerrar corrección de vinculación" onClick={() => { setModalRevincular(false); setHistorialSeleccionado(null); setRevinculoProducto(null); }} className="text-slate-500 hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" aria-label="Cerrar corrección de vinculación" onClick={() => { setModalRevincular(false); setHistorialSeleccionado(null); setRevinculoProducto(null); }} className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -804,7 +807,7 @@ export default function CapturaInteligente() {
             <div className="p-6 space-y-6">
               {!revinculoProducto ? (
                 <form onSubmit={handleRevincular}>
-                  <label htmlFor="relink-barcode" className="block text-xs font-black text-slate-400 uppercase tracking-widest mb-2">
+                  <label htmlFor="relink-barcode" className="block text-xs font-semibold text-muted-foreground mb-2">
                     Escanear pieza correcta
                   </label>
                   <input id="relink-barcode" type="text" autoFocus value={revinculoCodigo} onChange={e => setRevinculoCodigo(e.target.value)}
@@ -816,31 +819,31 @@ export default function CapturaInteligente() {
                         setRevinculoProducto(null)
                       }
                     }}
-                    className="w-full px-4 py-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-mono focus:border-orange-500 outline-none focus:ring-1 focus:ring-orange-500" 
+                    className="w-full px-4 py-3 bg-background border border-border rounded-xl text-foreground font-mono focus:border-ring outline-none focus:ring-1 focus:ring-ring"
                     placeholder="Código de la pieza suelta..." />
                   <div className="flex gap-3 mt-4">
-                    <Button type="button" variant="outline" className="flex-1 rounded-xl bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 font-bold" onClick={() => { setModalRevincular(false); setHistorialSeleccionado(null); setRevinculoProducto(null); }}>Cancelar</Button>
-                    <Button type="submit" className="flex-1 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl">Verificar</Button>
+                    <Button type="button" variant="outline" className="flex-1 rounded-xl bg-secondary border-border text-foreground hover:bg-accent font-medium" onClick={() => { setModalRevincular(false); setHistorialSeleccionado(null); setRevinculoProducto(null); }}>Cancelar</Button>
+                    <Button type="submit" className="flex-1 bg-warning/10 hover:bg-warning/10 text-foreground font-medium rounded-xl">Verificar</Button>
                   </div>
                 </form>
               ) : (
                 <div className="space-y-6 animate-in slide-in-from-right-4">
-                  <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-xl">
-                    <p className="text-xs text-emerald-400 font-bold uppercase tracking-widest mb-1">Producto detectado</p>
-                    <p className="font-black text-slate-200">{revinculoProducto.descripcion_caja}</p>
+                  <div className="bg-success/10 border border-success/20 p-4 rounded-xl">
+                    <p className="text-xs text-success font-medium mb-1">Producto detectado</p>
+                    <p className="font-semibold text-foreground">{revinculoProducto.descripcion_caja}</p>
                   </div>
                   <div>
-                    <label htmlFor="relink-factor" className="block text-xs font-black text-slate-400 uppercase tracking-widest mb-2">
+                    <label htmlFor="relink-factor" className="block text-xs font-semibold text-muted-foreground mb-2">
                       ¿Cuántas piezas trae la caja? (Factor)
                     </label>
                     <input id="relink-factor" type="number" autoFocus value={revinculoFactor} onChange={e => setRevinculoFactor(e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 font-black text-xl text-center focus:border-orange-500 outline-none" 
+                      className="w-full px-4 py-3 bg-background border border-border rounded-xl text-foreground font-semibold text-xl text-center focus:border-ring outline-none"
                       min="1" />
                   </div>
 
                   <div className="flex gap-3 mt-4">
-                    <Button variant="outline" className="flex-1 rounded-xl bg-slate-800 border-slate-700" onClick={() => setRevinculoProducto(null)}>Atrás</Button>
-                    <Button className="flex-1 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold" onClick={confirmarRevincular}>Confirmar</Button>
+                    <Button variant="outline" className="flex-1 rounded-xl bg-secondary border-border" onClick={() => setRevinculoProducto(null)}>Atrás</Button>
+                    <Button className="flex-1 rounded-xl bg-warning/10 hover:bg-warning/10 text-foreground font-medium" onClick={confirmarRevincular}>Confirmar</Button>
                   </div>
                 </div>
               )}
@@ -854,26 +857,26 @@ export default function CapturaInteligente() {
         if (!open) resetear()
       }}>
         <DialogContent
-          className="max-w-2xl overflow-hidden border-slate-700 bg-slate-900 p-0"
+          className="max-w-2xl overflow-hidden border-border bg-card p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-800/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-secondary flex justify-between items-start">
               <DialogHeader>
-                  <DialogTitle className="font-black text-xl text-slate-100 flex items-center gap-2">
-                    <BoxSelect className="w-5 h-5 text-indigo-400" /> Múltiples Presentaciones Encontradas
+                  <DialogTitle className="font-semibold text-xl text-foreground flex items-center gap-2">
+                    <BoxSelect className="w-5 h-5 text-primary" /> Múltiples Presentaciones Encontradas
                   </DialogTitle>
-                  <DialogDescription className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">
+                  <DialogDescription className="text-xs text-muted-foreground mt-1">
                       El código escaneado pertenece a {opcionesMultiples.length} presentaciones diferentes. Selecciona la correcta:
                   </DialogDescription>
               </DialogHeader>
               <button type="button" aria-label="Cerrar selección de presentación" onClick={() => {
                   setModalMultiples(false)
                   resetear()
-              }} className="text-slate-500 hover:text-slate-300">
+              }} className="text-muted-foreground hover:text-foreground">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -888,23 +891,23 @@ export default function CapturaInteligente() {
                               setModalMultiples(false)
                               iniciarProcesoSecuencial(opcion, codigo.trim())
                           }}
-                          className="border border-slate-700/50 bg-slate-800/30 hover:bg-indigo-900/30 hover:border-indigo-500/50 p-4 rounded-2xl text-left transition-all hover:scale-[1.02] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="border border-border bg-secondary hover:bg-primary/30 hover:border-primary/50 p-4 rounded-xl text-left transition-all flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                           <div>
-                              <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md mb-2 inline-block ${
-                                  opcion.tipo === 'EMPAQUE' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-slate-700/50 text-slate-300'
+                              <span className={`text-xs font-semibold   px-2 py-0.5 rounded-md mb-2 inline-block ${
+                                  opcion.tipo === 'EMPAQUE' ? 'bg-success/10 text-success border border-success/20' : 'bg-secondary text-foreground'
                               }`}>
                                   {opcion.tipo}
                               </span>
-                              <h4 className="font-black text-slate-200 text-sm leading-snug mb-1">{opcion.nombre_corto || opcion.descripcion_caja}</h4>
-                              <p className="font-mono text-xs text-slate-400">SICAR: {opcion.clave_sicar}</p>
+                              <h4 className="font-semibold text-foreground text-sm leading-snug mb-1">{opcion.nombre_corto || opcion.descripcion_caja}</h4>
+                              <p className="font-mono text-xs text-muted-foreground">SICAR: {opcion.clave_sicar}</p>
                           </div>
                           <div className="mt-3 flex justify-between items-end">
                               <div>
-                                  <span className="text-[10px] uppercase font-bold text-slate-500 block">Factor</span>
-                                  <span className="font-black text-lg text-indigo-300">{opcion.factor} pz</span>
+                                  <span className="text-xs font-medium text-muted-foreground block">Factor</span>
+                                  <span className="font-semibold text-lg text-primary">{opcion.factor} pz</span>
                               </div>
-                              <ArrowRight className="w-5 h-5 text-slate-600" />
+                              <ArrowRight className="w-5 h-5 text-muted-foreground" />
                           </div>
                       </button>
                   ))}
@@ -919,33 +922,33 @@ export default function CapturaInteligente() {
         else void cerrarModalGestion()
       }}>
         <DialogContent
-          className="max-w-lg overflow-hidden border-slate-700 bg-slate-900 p-0"
+          className="max-w-lg overflow-hidden border-border bg-card p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-800/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-secondary flex justify-between items-start">
               <DialogHeader>
-              <DialogTitle className="font-black text-xl text-slate-100 flex items-center gap-2">
-                <Settings className="w-5 h-5 text-indigo-400" /> Gestionar Variantes
+              <DialogTitle className="font-semibold text-xl text-foreground flex items-center gap-2">
+                <Settings className="w-5 h-5 text-primary" /> Gestionar Variantes
               </DialogTitle>
               <DialogDescription className="sr-only">Selecciona, elimina o agrega variantes de presentación.</DialogDescription>
               </DialogHeader>
-              <button type="button" aria-label="Cerrar gestión de variantes" onClick={cerrarModalGestion} className="text-slate-500 hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" aria-label="Cerrar gestión de variantes" onClick={cerrarModalGestion} className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="w-5 h-5" />
               </button>
             </div>
             
             <div className="p-6">
-               <h4 className="text-[10px] uppercase tracking-widest font-black text-slate-400 mb-3">TUS VARIANTES ACTUALES</h4>
+               <h4 className="text-xs font-semibold text-muted-foreground mb-3">TUS VARIANTES ACTUALES</h4>
                {variantesLista.length === 0 ? (
                   <EmptyState title="Sin variantes" description="No has creado variantes para este código." className="min-h-24 py-4" />
                ) : (
                   <div className="space-y-2 mb-6 max-h-[30vh] overflow-y-auto">
                      {variantesLista.map(v => (
-                        <div key={v.id} className="flex justify-between items-center bg-slate-950/50 p-3 rounded-xl border border-slate-800">
+                        <div key={v.id} className="flex justify-between items-center bg-background p-3 rounded-xl border border-border">
                            <button type="button" className="flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => {
                                // Si le dan click al texto, que actue como seleccionar
                                const fakeMatch = {
@@ -959,8 +962,8 @@ export default function CapturaInteligente() {
                                iniciarProcesoSecuencial(fakeMatch, datosProd.codigo_leido || codigo.trim());
                                setModalGestionVariantes(false);
                            }}>
-                              <span className="text-sm font-bold text-slate-200 hover:text-indigo-400 transition-colors">{v.nombre || 'Sin nombre'}</span>
-                              <span className="ml-2 text-xs text-slate-400">({v.factor} pz)</span>
+                              <span className="text-sm font-medium text-foreground hover:text-primary transition-colors">{v.nombre || 'Sin nombre'}</span>
+                              <span className="ml-2 text-xs text-muted-foreground">({v.factor} pz)</span>
                            </button>
                            <div className="flex gap-2">
                                <button type="button" onClick={() => {
@@ -975,10 +978,10 @@ export default function CapturaInteligente() {
                                    };
                                    iniciarProcesoSecuencial(fakeMatch, datosProd.codigo_leido || codigo.trim());
                                    setModalGestionVariantes(false);
-                               }} className="text-indigo-400 hover:text-indigo-300 bg-indigo-400/10 hover:bg-indigo-400/20 px-2 py-1 rounded-md text-[10px] font-bold transition-colors uppercase tracking-widest">
+                               }} className="text-primary hover:text-primary bg-primary/10 hover:bg-primary/20 px-2 py-1 rounded-md text-xs font-medium transition-colors">
                                   Seleccionar
                                </button>
-                               <button type="button" onClick={() => eliminarVariante(v.id)} className="text-red-400 hover:text-red-300 bg-red-400/10 hover:bg-red-400/20 px-2 py-1 rounded-md text-[10px] font-bold transition-colors uppercase tracking-widest">
+                               <button type="button" onClick={() => eliminarVariante(v.id)} className="text-destructive hover:text-destructive bg-destructive/10 hover:bg-destructive/20 px-2 py-1 rounded-md text-xs font-medium transition-colors">
                                   Eliminar
                                </button>
                            </div>
@@ -987,30 +990,30 @@ export default function CapturaInteligente() {
                   </div>
                )}
 
-               <div className="border-t border-slate-800 pt-6">
-                  <h4 className="text-[10px] uppercase tracking-widest font-black text-indigo-400 mb-3">+ AÑADIR NUEVA VARIANTE</h4>
+               <div className="border-t border-border pt-6">
+                  <h4 className="text-xs font-semibold text-primary mb-3">+ AÑADIR NUEVA VARIANTE</h4>
                   <div className="flex gap-3 items-end">
                      <div className="flex-1">
-                         <label htmlFor="variant-name" className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">
+                         <label htmlFor="variant-name" className="block text-xs font-semibold text-muted-foreground mb-1">
                            Nombre (ej. Delgado 50)
                         </label>
                          <input id="variant-name" type="text"
                            value={nuevaVariante.nombre} onChange={e => setNuevaVariante({...nuevaVariante, nombre: e.target.value})}
-                           className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-200 focus:border-indigo-500 outline-none" 
+                           className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-foreground focus:border-ring outline-none"
                            placeholder="Nombre..."
                         />
                      </div>
                      <div className="w-24">
-                         <label htmlFor="variant-factor" className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">
+                         <label htmlFor="variant-factor" className="block text-xs font-semibold text-muted-foreground mb-1">
                            Factor
                         </label>
                          <input id="variant-factor" type="number"
                            value={nuevaVariante.factor} onChange={e => setNuevaVariante({...nuevaVariante, factor: e.target.value})}
-                           className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-center text-slate-200 focus:border-indigo-500 outline-none" 
+                           className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm text-center text-foreground focus:border-ring outline-none"
                            min="1"
                         />
                      </div>
-                     <Button className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg h-9 font-bold px-4" onClick={guardarNuevaVariante}>
+                     <Button className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg h-9 font-medium px-4" onClick={guardarNuevaVariante}>
                         Guardar
                      </Button>
                   </div>

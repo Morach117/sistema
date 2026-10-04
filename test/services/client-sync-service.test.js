@@ -260,6 +260,64 @@ function branchConfig({ central, branch, credential }) {
   };
 }
 
+function signedSyncRequest({ branch, branchId = BRANCH_ID, credential, operations, cursor = 0 }) {
+  return signEnvelope({
+    privateKey: branch.privateKey,
+    payload: {
+      version: 1,
+      type: 'clientes-sync-request',
+      requestId: '0b020b53-c886-4e70-97c1-ea852e0abe45',
+      issuedAt: NOW,
+      branchId,
+      credential,
+      lastReceivedCursor: cursor,
+      operations,
+    },
+  });
+}
+
+function linkedCentralFixture({ entities = [], operations = [] } = {}) {
+  const central = generateCentralIdentity();
+  const branch = generateBranchIdentity();
+  const credential = issueBranchCredential({
+    privateKey: central.privateKey,
+    centralFingerprint: central.fingerprint,
+    branchId: BRANCH_ID,
+    branchPublicKey: branch.publicKey,
+    now: NOW,
+  });
+  const store = createMemoryStore({
+    configuration: centralConfig(central),
+    branches: [{
+      id: BRANCH_ID,
+      nombre: 'Sucursal Norte',
+      rolNodo: 'sucursal',
+      publicKey: branch.publicKey,
+      credential,
+      activo: true,
+    }],
+    entities,
+    operations,
+  });
+  const sync = createClientSyncService({
+    store,
+    now: () => NOW,
+    createUuid: () => 'd4d94f5a-6170-41e2-9880-21c90bed5a08',
+  });
+  return { central, branch, credential, store, sync };
+}
+
+function deletionOperation(overrides = {}) {
+  return operation({
+    cursorLocal: 2,
+    tipoOperacion: 'desactivar',
+    baseVersion: 1,
+    version: 2,
+    payload: { ...operation().payload, activo: false, version: 2, _eliminado: true },
+    ...overrides,
+  });
+}
+
 function linkRequest({ central, branch, automatic = false }) {
   const code = createLinkCode({
     privateKey: central.privateKey,
@@ -876,6 +934,213 @@ test('applies a signed branch operation once when the same operation UUID is ret
   assert.equal(store.state.entities.size, 1);
   assert.equal(store.state.conflicts.length, 0);
   assert.notEqual(second.credential, linked.credential);
+});
+
+test('replicates durable customer deletion metadata between branches through central and retries it once', async () => {
+  const original = operation().payload;
+  const deletion = deletionOperation({ estado: 'pendiente' });
+  const fixture = linkedCentralFixture({
+    entities: [{ entidad: 'cliente', id: CLIENT_ID, payload: original }],
+    operations: [operation({ id: LOCAL_OPERATION_ID, cursorLocal: 1, estado: 'sincronizado' })],
+  });
+  const endpoint = {
+    address: '192.168.50.10',
+    port: 4312,
+    centralFingerprint: fixture.central.fingerprint,
+  };
+  const sourceStore = createMemoryStore({
+    configuration: {
+      ...branchConfig({ central: fixture.central, branch: fixture.branch, credential: fixture.credential }),
+      ultimo_cursor_recibido: 1,
+    },
+    entities: [{ entidad: 'cliente', id: CLIENT_ID, payload: { ...original, activo: false, version: 2 } }],
+    operations: [deletion],
+  });
+  let sourceRequest;
+  const source = createClientSyncService({
+    store: sourceStore,
+    now: () => NOW,
+    discoveryService: { getLastCentral: () => endpoint },
+    transport: async (_endpoint, envelope) => {
+      sourceRequest = envelope;
+      return fixture.sync.acceptSync({ envelope });
+    },
+  });
+
+  assert.deepEqual(await source.syncOnce(), {
+    status: 'synchronized', sent: 1, received: 1, conflicts: 0, pending: 0,
+  });
+  assert.equal(fixture.store.state.entities.get(`cliente:${CLIENT_ID}`).activo, false);
+  assert.equal(fixture.store.state.entities.get(`cliente:${CLIENT_ID}`).version, 2);
+  assert.equal(Object.hasOwn(fixture.store.state.entities.get(`cliente:${CLIENT_ID}`), '_eliminado'), false);
+  assert.equal(sourceStore.state.operations.get(deletion.id).payload._eliminado, true);
+
+  const retry = verifySignedEnvelope({
+    envelope: await fixture.sync.acceptSync({ envelope: sourceRequest }),
+    publicKey: fixture.central.publicKey,
+    expectedType: 'clientes-sync-response',
+    now: NOW,
+  });
+  assert.deepEqual(retry.acknowledgedOperationIds, [deletion.id]);
+  assert.equal(fixture.store.state.operations.size, 2);
+  assert.equal(fixture.store.state.conflicts.length, 0);
+
+  const receiverId = SECOND_CLIENT_ID;
+  const receiverIdentity = generateBranchIdentity();
+  const receiverCredential = issueBranchCredential({
+    privateKey: fixture.central.privateKey,
+    centralFingerprint: fixture.central.fingerprint,
+    branchId: receiverId,
+    branchPublicKey: receiverIdentity.publicKey,
+    now: NOW,
+  });
+  fixture.store.state.branches.set(receiverId, {
+    id: receiverId, nombre: 'Sucursal Sur', publicKey: receiverIdentity.publicKey,
+    credential: receiverCredential, activo: true,
+  });
+  const receiverStore = createMemoryStore({
+    configuration: {
+      ...branchConfig({ central: fixture.central, branch: receiverIdentity, credential: receiverCredential }),
+      sucursal_id: receiverId,
+      ultimo_cursor_recibido: 1,
+    },
+    entities: [{ entidad: 'cliente', id: CLIENT_ID, payload: original }],
+  });
+  const receiver = createClientSyncService({
+    store: receiverStore,
+    now: () => NOW,
+    discoveryService: { getLastCentral: () => endpoint },
+    transport: (_endpoint, envelope) => fixture.sync.acceptSync({ envelope }),
+  });
+
+  assert.deepEqual(await receiver.syncOnce(), {
+    status: 'synchronized', sent: 0, received: 1, conflicts: 0, pending: 0,
+  });
+  assert.equal(receiverStore.state.entities.get(`cliente:${CLIENT_ID}`).activo, false);
+  assert.equal(receiverStore.state.operations.get(deletion.id).payload._eliminado, true);
+  assert.equal(receiverStore.state.configuration.ultimo_cursor_recibido, 2);
+  assert.deepEqual(await receiver.syncOnce(), {
+    status: 'synchronized', sent: 0, received: 0, conflicts: 0, pending: 0,
+  });
+  assert.equal(receiverStore.state.operations.size, 1);
+});
+
+test('persists deletion metadata even during a version conflict and preserves it after a later edit', async () => {
+  const local = { ...operation().payload, nombre: 'Edición concurrente', version: 3 };
+  const fixture = linkedCentralFixture({
+    entities: [{ entidad: 'cliente', id: CLIENT_ID, payload: local }],
+  });
+  const deletion = deletionOperation();
+  await fixture.sync.acceptSync({ envelope: signedSyncRequest({
+    branch: fixture.branch, credential: fixture.credential, operations: [deletion],
+  }) });
+
+  assert.equal(fixture.store.state.conflicts.length, 1);
+  assert.equal(fixture.store.state.entities.get(`cliente:${CLIENT_ID}`).version, 3);
+  assert.equal(fixture.store.state.operations.get(deletion.id).payload._eliminado, true);
+  assert.equal(Object.hasOwn(fixture.store.state.conflicts[0].payloadRemoto, '_eliminado'), false);
+
+  const laterEdit = operation({
+    id: CONFLICT_OPERATION_ID,
+    cursorLocal: 3,
+    tipoOperacion: 'editar',
+    baseVersion: 3,
+    version: 4,
+    payload: { ...local, nombre: 'Edición enviada tarde', version: 4 },
+  });
+  await fixture.sync.acceptSync({ envelope: signedSyncRequest({
+    branch: fixture.branch,
+    credential: fixture.store.state.branches.get(BRANCH_ID).credential,
+    operations: [laterEdit],
+  }) });
+
+  assert.equal(fixture.store.state.operations.get(deletion.id).payload._eliminado, true);
+  assert.equal(Object.hasOwn(fixture.store.state.operations.get(laterEdit.id).payload, '_eliminado'), false);
+  const restarted = createMemoryStore({ operations: [...fixture.store.state.operations.values()] });
+  const persisted = await restarted.listOperationsAfter(0, 100);
+  assert.equal(persisted.find((entry) => entry.id === deletion.id).payload._eliminado, true);
+});
+
+test('treats a deletion marker as operation metadata when the inactive entity already matches', async () => {
+  const deletion = deletionOperation();
+  const { _eliminado: _marker, ...inactive } = deletion.payload;
+  const fixture = linkedCentralFixture({
+    entities: [{ entidad: 'cliente', id: CLIENT_ID, payload: inactive }],
+  });
+  const withRegistration = {
+    ...deletion,
+    payload: { ...deletion.payload, _registro: { nombre: 'Administrador de origen' } },
+  };
+
+  await fixture.sync.acceptSync({ envelope: signedSyncRequest({
+    branch: fixture.branch, credential: fixture.credential, operations: [withRegistration],
+  }) });
+
+  assert.equal(fixture.store.state.conflicts.length, 0);
+  assert.deepEqual(fixture.store.state.entities.get(`cliente:${CLIENT_ID}`), inactive);
+  assert.equal(fixture.store.state.operations.get(deletion.id).payload._eliminado, true);
+  assert.equal(fixture.store.state.operations.get(deletion.id).payload._registro.nombre, 'Administrador de origen');
+});
+
+test('rejects deletion markers outside an inactive customer deactivation before persisting a batch', async () => {
+  const fixture = linkedCentralFixture();
+  const deletion = deletionOperation();
+  const invalid = [
+    ...[false, null, 'true', 1].map((marker) => ({
+      ...deletion, payload: { ...deletion.payload, _eliminado: marker },
+    })),
+    { ...deletion, payload: { ...deletion.payload, activo: true } },
+    { ...deletion, tipoOperacion: 'editar' },
+    { ...operation(), payload: { ...operation().payload, _eliminado: true } },
+    operation({
+      entidad: 'compra',
+      payload: {
+        id: CLIENT_ID, cliente_id: SECOND_CLIENT_ID, sucursal_id: BRANCH_ID,
+        total: 100, fecha_compra: new Date(NOW).toISOString(), version: 1, _eliminado: true,
+      },
+    }),
+  ];
+
+  for (const invalidOperation of invalid) {
+    await assert.rejects(fixture.sync.acceptSync({ envelope: signedSyncRequest({
+      branch: fixture.branch, credential: fixture.credential,
+      operations: [operation(), invalidOperation],
+    }) }), /marca.*eliminaci[oó]n.*no.*v[aá]lida/i);
+    assert.equal(fixture.store.state.operations.size, 0);
+    assert.equal(fixture.store.state.entities.size, 0);
+    assert.equal(fixture.store.state.conflicts.length, 0);
+  }
+});
+
+test('keeps deletion metadata in SQL operation storage and normalized outbound batches', async () => {
+  const deletion = deletionOperation();
+  const calls = [];
+  const database = {
+    async getConnection() { assert.fail('direct operation persistence does not acquire a transaction'); },
+    async execute(sql, values) {
+      calls.push({ sql, values });
+      if (/INSERT INTO cliente_operaciones_sync/.test(sql)) return [{ affectedRows: 1 }, []];
+      return [[{
+        id: deletion.id,
+        cursor_local: 7,
+        sucursal_id: deletion.sucursalId,
+        entidad: deletion.entidad,
+        entidad_id: deletion.entidadId,
+        tipo_operacion: deletion.tipoOperacion,
+        payload: JSON.stringify(deletion.payload),
+        version: deletion.version,
+      }], []];
+    },
+  };
+  const store = createSqlSyncStore({ database });
+  await store.saveIncomingOperation(deletion);
+  assert.equal(JSON.parse(calls[0].values[5])._eliminado, true);
+
+  for (const batch of [await store.listPendingOperations(BRANCH_ID, 100), await store.listOperationsAfter(0, 100)]) {
+    assert.equal(batch[0].payload._eliminado, true);
+    assert.equal(Object.hasOwn(batch[0].entityPayload, '_eliminado'), false);
+    assert.equal(JSON.parse(JSON.stringify(batch[0])).payload._eliminado, true);
+  }
 });
 
 test('sync rechecks active state under lock and cannot undo concurrent administrative deactivation', async () => {

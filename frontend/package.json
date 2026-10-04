@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test:compat": "node --test scripts/edge109-css.test.mjs",
+    "check:compat": "node scripts/check-edge109.mjs",
     "lint": "oxlint",
     "test": "vitest --environment jsdom",
     "preview": "vite preview"
@@ -40,8 +42,10 @@
     "@vitejs/plugin-react": "^6.0.4",
     "autoprefixer": "^10.5.4",
     "jsdom": "^29.1.1",
+    "lightningcss": "1.33.0",
     "oxlint": "^1.75.0",
     "postcss": "^8.5.25",
+    "postcss-value-parser": "4.2.0",
     "tailwindcss": "^4.3.3",
     "vite": "^8.2.0",
     "vitest": "^4.1.10"

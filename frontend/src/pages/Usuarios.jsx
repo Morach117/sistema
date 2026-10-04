@@ -1,9 +1,11 @@
+import ManagementHeader from '@/components/management/ManagementHeader'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from '@/lib/api'
 import { EMPLOYEE_PERMISSION_OPTIONS } from '@/auth/permissions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import LoadingState from '@/components/ui/LoadingState'
 import { UserPlus, Trash2, Edit2, ShieldAlert, Check } from 'lucide-react'
 import Swal from 'sweetalert2'
 
@@ -85,7 +87,7 @@ export default function Usuarios() {
       title: '¿Eliminar usuario?',
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#ef4444',
+      confirmButtonColor: 'hsl(var(--primary))',
       confirmButtonText: 'Eliminar'
     }).then((res) => {
       if (res.isConfirmed) deleteMutation.mutate(id)
@@ -98,55 +100,46 @@ export default function Usuarios() {
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 max-w-7xl mx-auto pb-10">
+    <div className="page-workspace space-y-6 pb-10">
       
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-3xl font-black tracking-tight text-slate-100">Usuarios y Accesos</h1>
-          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1.5 ml-1">Administración y Auditoría</p>
-        </div>
-        {!isEditing && (
-          <Button onClick={() => setIsEditing(true)} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold gap-2">
-            <UserPlus className="w-4 h-4" /> Nuevo Usuario
-          </Button>
-        )}
-      </div>
+      <ManagementHeader icon={UserPlus} eyebrow="Equipo · Administración" title="Usuarios y Accesos" description="Gestiona las cuentas, sus permisos y la actividad reciente del equipo.">
+        {!isEditing && <Button onClick={() => setIsEditing(true)} className="gap-2"><UserPlus aria-hidden="true" className="w-4 h-4" />Nuevo Usuario</Button>}
+      </ManagementHeader>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(19rem,0.8fr)_minmax(0,1.7fr)]">
         
         {/* Columna Izquierda: Formulario (si aplica) o Logs */}
-        <div className="lg:col-span-1 space-y-6">
+        <div className="min-w-0 space-y-6">
           {isEditing ? (
-            <Card className="glass-panel border-indigo-500/50 bg-slate-900/60 shadow-lg shadow-indigo-500/10 relative overflow-hidden">
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-purple-500"></div>
+            <Card className="border border-border bg-card border-primary/50 relative overflow-hidden">
               <CardHeader className="pb-4">
-                <CardTitle className="text-lg font-black text-slate-100 flex items-center gap-2">
-                  <Edit2 className="w-5 h-5 text-indigo-400" />
+                <CardTitle className="text-lg font-semibold text-foreground flex items-center gap-2">
+                  <Edit2 className="w-5 h-5 text-primary" />
                   {formData.id ? 'Editar Usuario' : 'Nuevo Usuario'}
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Nombre Completo</label>
-                    <input type="text" required className="w-full mt-1 bg-slate-950/50 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" 
+                    <label htmlFor="user-full-name" className="text-xs font-semibold text-muted-foreground">Nombre completo</label>
+                    <input id="user-full-name" type="text" required className="min-h-11 w-full mt-1 bg-background border border-input rounded-lg px-3 py-2 text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring"
                       value={formData.nombre} onChange={e => setFormData({...formData, nombre: e.target.value})} />
                   </div>
                   <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Usuario (Login)</label>
-                    <input type="text" required className="w-full mt-1 bg-slate-950/50 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" 
+                    <label htmlFor="user-login-name" className="text-xs font-semibold text-muted-foreground">Usuario de acceso</label>
+                    <input id="user-login-name" type="text" autoComplete="off" required className="min-h-11 w-full mt-1 bg-background border border-input rounded-lg px-3 py-2 text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring"
                       value={formData.usuario} onChange={e => setFormData({...formData, usuario: e.target.value})} />
                   </div>
                   <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                      Contraseña {formData.id && <span className="text-amber-500 normal-case font-medium">(Dejar en blanco para no cambiar)</span>}
+                    <label htmlFor="user-password" className="text-xs font-semibold text-muted-foreground">
+                      Contraseña {formData.id && <span className="text-warning normal-case font-medium">(Dejar en blanco para no cambiar)</span>}
                     </label>
-                    <input type="password" required={!formData.id} className="w-full mt-1 bg-slate-950/50 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" 
+                    <input id="user-password" type="password" autoComplete="new-password" required={!formData.id} className="min-h-11 w-full mt-1 bg-background border border-input rounded-lg px-3 py-2 text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring"
                       value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} />
                   </div>
                   <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Rol del Sistema</label>
-                    <select className="w-full mt-1 bg-slate-950/50 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    <label htmlFor="user-system-role" className="text-xs font-semibold text-muted-foreground">Rol del sistema</label>
+                    <select id="user-system-role" className="min-h-11 w-full mt-1 bg-background border border-input rounded-lg px-3 py-2 text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring"
                       value={formData.rol} onChange={e => setFormData({...formData, rol: e.target.value})}>
                       <option value="empleado">Empleado (Operativo)</option>
                       <option value="admin">Administrador</option>
@@ -154,12 +147,12 @@ export default function Usuarios() {
                   </div>
                   
                   {formData.rol === 'empleado' && formData.id && (
-                    <div className="pt-2 border-t border-slate-700/50">
-                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">Módulos Permitidos</label>
+                    <div className="pt-2 border-t border-border">
+                      <label className="text-xs font-semibold text-muted-foreground mb-2 block">Módulos Permitidos</label>
                       <div className="grid grid-cols-2 gap-2">
                         {EMPLOYEE_PERMISSION_OPTIONS.map(({ module, label }) => (
-                          <label key={module} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                            <input type="checkbox" className="rounded border-slate-700 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
+                          <label key={module} className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                            <input type="checkbox" className="rounded border-border bg-card text-primary focus:ring-ring"
                               checked={formData.permisos.includes(module)}
                               onChange={(e) => {
                                 const newPerms = e.target.checked
@@ -171,14 +164,14 @@ export default function Usuarios() {
                           </label>
                         ))}
                       </div>
-                      <p className="text-[9px] text-slate-500 mt-2">* Para editar permisos de un usuario nuevo, primero guárdalo y luego dale clic en editar.</p>
-                      <p className="text-[9px] text-slate-500 mt-1">La configuración de la central de Clientes es exclusiva de administradores.</p>
+                      <p className="text-xs text-muted-foreground mt-2">* Para editar permisos de un usuario nuevo, primero guárdalo y luego dale clic en editar.</p>
+                      <p className="text-xs text-muted-foreground mt-1">La configuración de la central de Clientes es exclusiva de administradores.</p>
                     </div>
                   )}
 
                   <div className="flex gap-3 pt-4">
-                    <Button type="button" variant="outline" className="flex-1 border-slate-700 text-slate-300" onClick={resetForm}>Cancelar</Button>
-                    <Button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white" disabled={saveMutation.isPending}>
+                    <Button type="button" variant="outline" className="flex-1 border-border text-foreground" onClick={resetForm}>Cancelar</Button>
+                    <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground" disabled={saveMutation.isPending}>
                       <Check className="w-4 h-4 mr-2" /> Guardar
                     </Button>
                   </div>
@@ -186,27 +179,27 @@ export default function Usuarios() {
               </CardContent>
             </Card>
           ) : (
-            <Card className="glass-panel border-slate-800/60 bg-slate-900/40">
-              <CardHeader className="pb-3 border-b border-slate-800/60 bg-slate-950/30">
-                <CardTitle className="text-sm font-black text-slate-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-purple-400" /> Registro de Auditoría
+            <Card className="border border-border bg-card">
+              <CardHeader className="pb-3 border-b border-border bg-background">
+                <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-primary" /> Registro de Auditoría
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <div className="h-[400px] overflow-y-auto custom-scrollbar p-4 space-y-3">
                   {loadingLogs ? (
-                    <div className="text-center py-10"><span className="loading loading-spinner text-purple-500"></span></div>
+                    <LoadingState compact label="Cargando actividad…" className="py-10" />
                   ) : logs?.length === 0 ? (
-                    <div className="text-center text-slate-500 text-xs font-bold py-10">Sin registros recientes</div>
+                    <div className="text-center text-muted-foreground text-xs font-medium py-10">Sin registros recientes</div>
                   ) : (
                     logs?.map(log => (
-                      <div key={log.id} className="bg-slate-950/50 p-3 rounded-lg border border-slate-800/60">
+                      <div key={log.id} className="bg-background p-3 rounded-lg border border-border">
                         <div className="flex justify-between items-start mb-1">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-purple-400">{log.accion}</span>
-                          <span className="text-[9px] font-bold text-slate-500">{new Date(log.fecha).toLocaleString()}</span>
+                          <span className="text-xs font-semibold text-primary">{log.accion}</span>
+                          <span className="text-xs font-medium text-muted-foreground">{new Date(log.fecha).toLocaleString()}</span>
                         </div>
-                        <p className="text-xs text-slate-300 font-medium mb-1">{log.detalle}</p>
-                        <span className="text-[9px] font-bold text-slate-500 bg-slate-900 px-1.5 py-0.5 rounded">👤 {log.autor}</span>
+                        <p className="text-xs text-foreground font-medium mb-1">{log.detalle}</p>
+                        <span className="text-xs font-medium text-muted-foreground bg-card px-1.5 py-0.5 rounded">👤 {log.autor}</span>
                       </div>
                     ))
                   )}
@@ -217,11 +210,11 @@ export default function Usuarios() {
         </div>
 
         {/* Columna Derecha: Tabla de Usuarios */}
-        <div className="lg:col-span-2">
-          <Card className="glass-panel border-slate-800/60 bg-slate-900/40 shadow-sm overflow-hidden h-full flex flex-col">
+        <div className="min-w-0">
+          <Card className="workspace-panel overflow-hidden h-full flex flex-col">
             <div className="overflow-x-auto flex-1">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-950/80 border-b border-slate-800/60 text-slate-500 text-[10px] uppercase font-black tracking-widest sticky top-0 z-10 backdrop-blur-md">
+                <thead className="bg-background border-b border-border text-muted-foreground text-xs font-semibold sticky top-0 z-10">
                   <tr>
                     <th className="px-6 py-4">Usuario</th>
                     <th className="px-6 py-4">Detalles</th>
@@ -229,38 +222,38 @@ export default function Usuarios() {
                     <th className="px-6 py-4 text-right">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-border">
                   {isLoading ? (
-                    <tr><td colSpan="4" className="text-center py-10"><span className="loading loading-spinner text-indigo-500"></span></td></tr>
+                    <tr><td colSpan="4"><LoadingState compact label="Cargando usuarios…" className="py-10" /></td></tr>
                   ) : usuarios?.length > 0 ? (
                     usuarios.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-800/30 transition-colors">
+                      <tr key={u.id} className="hover:bg-accent transition-colors">
                         <td className="px-6 py-4">
-                          <div className="font-black text-slate-200 text-base">{u.usuario}</div>
-                          <div className="text-xs font-bold text-slate-500">{u.nombre}</div>
+                          <div className="font-semibold text-foreground text-base">{u.usuario}</div>
+                          <div className="text-xs font-medium text-muted-foreground">{u.nombre}</div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest border ${u.activo ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-red-500/10 text-red-400 border-red-500/20'}`}>
+                          <span className={`px-2 py-0.5 rounded text-xs font-semibold   border ${u.activo ? 'bg-success/10 text-success border-success/20' : 'bg-destructive/10 text-destructive border-destructive/20'}`}>
                             {u.activo ? 'Activo' : 'Inactivo'}
                           </span>
                         </td>
                         <td className="px-6 py-4">
-                           <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest border ${u.rol === 'admin' ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' : 'bg-slate-800 text-slate-400 border-slate-700'}`}>
+                           <span className={`px-2 py-0.5 rounded text-xs font-semibold   border ${u.rol === 'admin' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-secondary text-muted-foreground border-border'}`}>
                             {u.rol}
                           </span>
                         </td>
                         <td className="px-6 py-4 text-right space-x-2">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/20" onClick={() => handleEdit(u)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-primary hover:text-primary hover:bg-primary/20" aria-label={`Editar usuario ${u.usuario}`} onClick={() => handleEdit(u)}>
                             <Edit2 className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-400 hover:text-red-300 hover:bg-red-500/20" onClick={() => handleDelete(u.id)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/20" aria-label={`Eliminar usuario ${u.usuario}`} onClick={() => handleDelete(u.id)}>
                             <Trash2 className="w-4 h-4" />
                           </Button>
                         </td>
                       </tr>
                     ))
                   ) : (
-                    <tr><td colSpan="4" className="text-center py-10 text-slate-500 font-bold">No se encontraron usuarios.</td></tr>
+                    <tr><td colSpan="4" className="text-center py-10 text-muted-foreground font-medium">No se encontraron usuarios.</td></tr>
                   )}
                 </tbody>
               </table>

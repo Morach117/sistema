@@ -4,6 +4,7 @@ import { useDebounce } from 'use-debounce'
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Copy,
   FileSearch,
@@ -11,6 +12,7 @@ import {
   Loader2,
   PackageOpen,
   Save,
+  Search,
   Trash2,
   Upload,
   Waypoints,
@@ -41,6 +43,7 @@ import {
   validateReceptionItems,
 } from '@/features/recepciones/receptionCalculations'
 import { useReceptionEditor } from '@/features/recepciones/useReceptionEditor'
+import '@/styles/recepciones.css'
 
 const PROVIDERS = [
   { value: 'custom', label: 'Manual' },
@@ -56,7 +59,7 @@ function automaticDiscountAnnouncement(provider) {
   if (provider === 'paola') return `Descuento automático: Paola aplica ${DISCOUNT_PERCENT}% a todos los artículos.`
   if (provider === 'tony') return 'Descuento automático: Tony se detecta artículo por artículo desde el XML.'
   if (provider === 'optivosa' || provider === 'sindesc') return 'Descuento automático: este proveedor no aplica descuento.'
-  return 'Descuento automático: no aplica con proveedor manual.'
+  return `Descuento automático: ${DISCOUNT_PERCENT}% de descuento · Sin IVA`
 }
 
 const formatMoney = (value) => Number(value || 0).toLocaleString('es-MX', {
@@ -148,23 +151,25 @@ function BranchCatalogLookup({ code, isReceptionAdmin, onSelectCode, disabled })
   }
 
   return (
-    <section className="rounded-lg border border-border bg-background/60 p-2" aria-label="Códigos en sucursales conectadas">
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-          <Waypoints aria-hidden="true" className="h-3.5 w-3.5" /> Sucursales conectadas
-        </p>
+    <section aria-label="Códigos en sucursales conectadas">
+      <details className="reception-secondary-details" open={entries.length > 0 || branchCatalog.isError}>
+        <summary className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+          <Waypoints aria-hidden="true" className="h-4 w-4" /> Sucursales conectadas
+          <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4" />
+        </summary>
+      <div className="flex items-center justify-end gap-2">
         {branchCatalog.isFetching
           ? <Loader2 aria-label="Consultando sucursales" className="h-4 w-4 animate-spin text-muted-foreground" />
-          : canQuery && <Button type="button" size="sm" variant="outline" onClick={() => branchCatalog.refetch()} className="h-8 px-2 text-[10px] font-black">Actualizar</Button>}
+          : canQuery && <Button type="button" size="sm" variant="outline" onClick={() => branchCatalog.refetch()} className="h-8 px-2 text-xs font-semibold">Actualizar</Button>}
       </div>
       {entries.length > 0 && (
         <div className="mt-2 space-y-1.5">
           {entries.map((entry) => (
             <div key={`${entry.sucursalId}-${entry.codigoBarras}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5">
-              <span className="text-xs font-bold text-muted-foreground">{entry.sucursal}</span>
+              <span className="text-xs font-medium text-muted-foreground">{entry.sucursal}</span>
               <div className="flex items-center gap-1.5">
-                {isReceptionAdmin && Number.isFinite(Number(entry.precioVenta)) && <span className="text-xs font-black text-emerald-700 dark:text-emerald-300">{formatMoney(entry.precioVenta)}</span>}
-                <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => copyBarcode(entry)} className="h-8 gap-1.5 px-2 font-mono text-[11px] font-black" aria-label={`Copiar y usar código ${entry.codigoBarras} de ${entry.sucursal}`}>
+                {isReceptionAdmin && Number.isFinite(Number(entry.precioVenta)) && <span className="text-xs font-semibold text-success dark:text-success">{formatMoney(entry.precioVenta)}</span>}
+                <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => copyBarcode(entry)} className="h-8 gap-1.5 px-2 font-mono text-xs font-semibold" aria-label={`Copiar y usar código ${entry.codigoBarras} de ${entry.sucursal}`}>
                   <Copy aria-hidden="true" className="h-3.5 w-3.5" /> {entry.codigoBarras}
                 </Button>
               </div>
@@ -172,8 +177,9 @@ function BranchCatalogLookup({ code, isReceptionAdmin, onSelectCode, disabled })
           ))}
         </div>
       )}
-      {queryMessage && <p role="status" className={`mt-2 text-[11px] font-bold ${branchCatalog.isError ? 'text-destructive' : 'text-muted-foreground'}`}>{queryMessage}</p>}
-      {copyMessage && <p role="status" className="mt-2 text-[11px] font-bold text-muted-foreground">{copyMessage}</p>}
+      {queryMessage && <p role="status" className={`mt-2 text-xs font-medium ${branchCatalog.isError ? 'text-destructive' : 'text-muted-foreground'}`}>{queryMessage}</p>}
+      {copyMessage && <p role="status" className="mt-2 text-xs font-medium text-muted-foreground">{copyMessage}</p>}
+      </details>
     </section>
   )
 }
@@ -227,9 +233,6 @@ function SicarInput({ item, editor, disabled }) {
   return (
     <div className="space-y-1">
       <div className="flex min-h-10 items-center overflow-hidden rounded-lg border border-border bg-background">
-        <span className="border-r border-border bg-secondary px-2 py-2 font-mono text-[10px] font-bold text-muted-foreground">
-          {item.cod_prov || 'SIN-CÓDIGO'}
-        </span>
         <label htmlFor={`sicar-${item.id}`} className="sr-only">SICAR de artículo {item.desc}</label>
         <input
           id={`sicar-${item.id}`}
@@ -250,7 +253,7 @@ function SicarInput({ item, editor, disabled }) {
               editor.saveField(item.id, 'clave_final', event.currentTarget.value)
             }
           }}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
         {validating && <Loader2 aria-hidden="true" className="mr-3 h-4 w-4 animate-spin text-muted-foreground" />}
         {value && !validating && !disabled && (
@@ -267,7 +270,7 @@ function SicarInput({ item, editor, disabled }) {
           </button>
         )}
       </div>
-      <p aria-live="polite" className={`text-[10px] font-bold ${sicarStatus === 'confirmed' ? 'text-emerald-600 dark:text-emerald-400' : sicarStatus === 'belongs' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}>
+      <p aria-live="polite" className={`text-xs font-medium ${sicarStatus === 'confirmed' ? 'text-success dark:text-success' : sicarStatus === 'belongs' ? 'text-warning dark:text-warning' : 'text-muted-foreground'}`}>
         {sicarStatus === 'confirmed'
           ? `SICAR confirmado${description ? ` · ${description}` : ''}`
           : sicarStatus === 'belongs'
@@ -280,8 +283,7 @@ function SicarInput({ item, editor, disabled }) {
   )
 }
 
-function captureLayout(width, zones = 4) {
-  if (width >= 960) return { name: 'columns', count: zones }
+function captureLayout(width) {
   if (width >= 560) return { name: 'matrix', count: 2 }
   return { name: 'stack', count: 1 }
 }
@@ -308,9 +310,9 @@ function CaptureZoneGrid({ description, zones = 4, children }) {
     <div
       ref={gridRef}
       role="group"
-      aria-label={`Cuatro zonas de captura de ${description}`}
+      aria-label={`${zones === 4 ? 'Cuatro' : 'Tres'} zonas de captura de ${description}`}
       data-capture-layout={layout.name}
-      className="grid gap-3 p-3"
+      className="reception-capture-grid grid gap-5 p-4 sm:p-5"
       style={{ gridTemplateColumns: `repeat(${layout.count}, minmax(0, 1fr))` }}
     >
       {children}
@@ -332,14 +334,14 @@ function PreviewSummary({ entry }) {
   return (
     <li className={`rounded-xl border p-3 ${entry.puedeGuardar ? 'border-border bg-secondary/40' : 'border-destructive/40 bg-destructive/10'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-sm font-black">{entry.folio}</span>
-        <span className="rounded-full border border-border px-2 py-1 text-[10px] font-black uppercase tracking-wider">{classification}</span>
+        <span className="font-mono text-sm font-semibold">{entry.folio}</span>
+        <span className="rounded-full border border-border px-2 py-1 text-xs font-semibold">{classification}</span>
       </div>
-      <p className="mt-2 text-xs font-bold text-muted-foreground">
+      <p className="mt-2 text-xs font-medium text-muted-foreground">
         {summary.productos || 0} {summary.productos === 1 ? 'artículo' : 'artículos'} · {amount} · {formatMoney(summary.costoTotal)}
       </p>
       {entry.issues?.length > 0 && (
-        <p className="mt-1 text-xs font-bold text-destructive">{entry.issues.length} incidencias detectadas</p>
+        <p className="mt-1 text-xs font-medium text-destructive">{entry.issues.length} incidencias detectadas</p>
       )}
     </li>
   )
@@ -360,6 +362,8 @@ export default function Recepciones() {
   const [noteTarget, setNoteTarget] = useState('factura')
   const [noteText, setNoteText] = useState('')
   const [showAllIssues, setShowAllIssues] = useState(false)
+  const [receptionSearch, setReceptionSearch] = useState('')
+  const [articleSearch, setArticleSearch] = useState('')
   const editor = useReceptionEditor(selectedRemision)
 
   const { data: remisiones = [], isLoading: loadingList } = useQuery({
@@ -395,6 +399,8 @@ export default function Recepciones() {
     setIncludePhysical(false)
     setNoteTarget('factura')
     setNoteText('')
+    setArticleSearch('')
+    setShowAllIssues(false)
   }, [selectedRemision])
 
   const remisionCode = remisionDetails?.datos ? Object.keys(remisionDetails.datos)[0] : null
@@ -421,6 +427,8 @@ export default function Recepciones() {
   const issues = useMemo(() => validateReceptionItems(items), [items])
   const blockingIssues = issues.filter((issue) => issue.severity === 'error')
   const reviewIssues = issues.filter((issue) => issue.severity !== 'error')
+  const visibleRemisiones = remisiones.filter((row) => normalizedProductName(`${row.numero_remision} ${row.proveedor || ''}`).includes(normalizedProductName(receptionSearch)))
+  const visibleItems = items.filter((item) => normalizedProductName(`${item.desc} ${item.cod_prov || ''} ${item.clave_final || item.clave_sicar || ''}`).includes(normalizedProductName(articleSearch)))
   const validationBlocksFinalize = blockingIssues.length > 0
   const deleteMutation = useMutation({
     mutationFn: (id) => api.delete(`/api/recepciones/item/${id}`),
@@ -595,42 +603,68 @@ export default function Recepciones() {
         }
       }}
     >
-      <div className="mx-auto flex min-h-full max-w-screen-2xl flex-col gap-5 pb-10 xl:flex-row">
-        <aside className="flex w-full shrink-0 flex-col gap-4 xl:w-72">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-black tracking-tight">Tareas</h2>
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary">Recepción activa</p>
-            </div>
-            {isReceptionAdmin && (
-              <DialogTrigger asChild>
-                <Button size="sm" className="min-h-11 gap-2 font-black">
-                  <Upload aria-hidden="true" className="h-4 w-4" /> Subir XML
-                </Button>
-              </DialogTrigger>
-            )}
+      <div className="page-workspace reception-page mx-auto min-h-full max-w-screen-2xl space-y-6 pb-10">
+        <header className="workspace-header">
+          <div>
+            <p className="workspace-eyebrow">Mercancía que llega</p>
+            <h1 className="workspace-title">Recepciones</h1>
+            <p className="workspace-description">De la factura al inventario. Revisa lo que llegó y prepara la carga a SICAR.</p>
           </div>
+          {isReceptionAdmin && (
+            <DialogTrigger asChild>
+              <Button className="min-h-11 gap-2 font-semibold">
+                <Upload aria-hidden="true" className="h-4 w-4" /> Subir XML / CSV
+              </Button>
+            </DialogTrigger>
+          )}
+        </header>
 
-          <div className="custom-scrollbar flex gap-3 overflow-x-auto pb-2 xl:flex-1 xl:flex-col xl:overflow-y-auto">
+        <ol aria-label="Pasos de recepción" className="reception-steps">
+          {[
+            ['Elegir factura', 'Abre una factura o importa un archivo'],
+            ['Revisar artículos', 'Confirma códigos, cantidades y costos'],
+            ['Finalizar', 'Prepara la recepción para SICAR'],
+          ].map(([step, description], index) => (
+            <li key={step} className={(selectedRemision && index === 0) || (finalised && index === 1) ? 'reception-step-complete' : ''} aria-current={(finalised ? index === 2 : selectedRemision ? index === 1 : index === 0) ? 'step' : undefined}>
+              <span aria-hidden="true">{(selectedRemision && index === 0) || (finalised && index === 1) ? <CheckCircle2 className="h-4 w-4" /> : index + 1}</span><div><strong>{step}</strong><small>{description}</small></div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="flex min-w-0 flex-col gap-6 xl:flex-row">
+        <aside aria-label="Facturas disponibles" className="reception-invoice-sidebar flex w-full shrink-0 flex-col gap-3 xl:w-64">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold">Facturas</h2>
+            <span className="text-sm tabular-nums text-muted-foreground">{remisiones.length}</span>
+          </div>
+          <label className="reception-search">
+            <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <input type="search" aria-label="Buscar recepción" placeholder="Folio o proveedor" value={receptionSearch} onChange={(event) => setReceptionSearch(event.target.value)} />
+          </label>
+
+          <div className="reception-invoice-list custom-scrollbar flex gap-3 overflow-x-auto pb-2 xl:flex-1 xl:flex-col xl:overflow-y-auto">
             {loadingList ? (
               <LoadingState compact label="Cargando recepciones…" />
             ) : remisiones.length === 0 ? (
               <EmptyState icon={CheckCircle2} title="Todo al día" className="min-h-40" />
-            ) : remisiones.map((row) => (
+            ) : visibleRemisiones.length === 0 ? (
+              <p className="py-5 text-sm text-muted-foreground">No hay facturas con esa búsqueda.</p>
+            ) : visibleRemisiones.map((row) => (
               <button
                 type="button"
                 key={row.id}
                 aria-pressed={selectedRemision === row.id}
                 onClick={() => setSelectedRemision(row.id)}
-                className={`min-w-60 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:min-w-0 ${
+                className={`reception-invoice-option min-w-60 rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:min-w-0 ${
                   selectedRemision === row.id ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-accent'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-black">{row.numero_remision}</h3>
-                  <span className="rounded-full border border-border px-2 py-1 text-[9px] font-black uppercase">{row.estado}</span>
+                  <h3 className="truncate font-semibold">{row.numero_remision}</h3>
+                  {row.estado === 'FINALIZADO' && <CheckCircle2 aria-label="Finalizada" className="h-4 w-4 shrink-0 text-success dark:text-success" />}
                 </div>
-                <p className="mt-2 text-xs font-bold text-muted-foreground">{formatDate(row.fecha_carga)} · {row.items} artículos</p>
+                <p className="mt-1 truncate text-sm text-muted-foreground">{row.proveedor || 'Proveedor manual'}</p>
+                <p className="mt-3 text-xs text-muted-foreground">{formatDate(row.fecha_carga)} · {row.items} artículos</p>
               </button>
             ))}
           </div>
@@ -638,74 +672,58 @@ export default function Recepciones() {
 
         <section className="min-w-0 flex-1">
           {!selectedRemision ? (
-            <Card className="flex min-h-96 flex-col items-center justify-center border-dashed text-center">
-              <PackageOpen aria-hidden="true" className="mb-4 h-16 w-16 text-muted-foreground/40" />
-              <h1 className="text-xl font-black">Selecciona una tarea</h1>
-              <p className="mt-2 max-w-sm text-sm font-bold text-muted-foreground">Revisa factura, conteo físico, presentación, costo y validaciones antes de finalizar.</p>
+            <Card className="workspace-hero reception-start flex min-h-96 flex-col items-center justify-center px-6 text-center">
+              <span className="reception-start-icon"><PackageOpen aria-hidden="true" className="h-8 w-8" /></span>
+              <h2 className="text-xl font-semibold">Elige una factura para empezar</h2>
+              <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">Abre una factura de la lista para revisar sus artículos.{isReceptionAdmin ? ' También puedes subir un XML o CSV.' : ''}</p>
+              {visibleRemisiones.length > 0 && <Button type="button" variant="outline" className="mt-5" onClick={() => setSelectedRemision(visibleRemisiones[0].id)}>Abrir primera factura</Button>}
             </Card>
           ) : loadingDetails ? (
             <LoadingState label="Cargando detalle de recepción…" className="min-h-96" />
           ) : remisionDetails?.datos ? (
             <div className="space-y-4">
-              <Card className="border-border bg-card/90 p-4 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <Card className="workspace-hero reception-order-card border-border bg-card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h1 className="text-2xl font-black tracking-tight">Orden #{remisionCode}</h1>
-                    <p className="mt-1 text-xs font-bold text-muted-foreground">Factura y conteo físico se conservan como valores distintos.</p>
+                    <p className="workspace-eyebrow">Factura seleccionada</p>
+                    <h2 className="mt-1 text-2xl font-semibold tracking-tight">Orden #{remisionCode}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">{items.length} artículos · {finalised ? 'Recepción finalizada' : 'Los cambios se guardan automáticamente'}</p>
                   </div>
-                  {isReceptionAdmin && <div className="flex flex-wrap items-end gap-3">
-                    <div>
-                      <label htmlFor="reception-provider" className="mb-1 block text-[10px] font-black uppercase tracking-wider text-muted-foreground">PROV</label>
+                  {finalised && <span className="inline-flex items-center gap-2 rounded-full bg-success/10 px-3 py-2 text-sm font-medium text-success dark:text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Finalizada</span>}
+                </div>
+                {isReceptionAdmin && <div className="mt-5 flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-border pt-4">
+                    <div className="min-w-44 flex-1">
+                      <label htmlFor="reception-provider" className="mb-2 block text-sm font-medium text-muted-foreground">Proveedor</label>
                       <select
                         id="reception-provider"
                         value={selectedProvider}
                         disabled={finalised || editor.hasPending}
                         onChange={(event) => handleProviderChange(event.target.value)}
-                        className="min-h-11 rounded-lg border border-input bg-background px-3 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                        className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                       >
                         {PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}
                       </select>
                     </div>
-                    <div aria-label={automaticDiscountLabel} className="flex min-h-11 max-w-64 flex-col justify-center rounded-lg border border-border bg-secondary/50 px-3">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">DTO automático</span>
-                      <span className="text-xs font-black">{automaticDiscountLabel.replace('Descuento automático: ', '')}</span>
+                    <div aria-label={automaticDiscountLabel} className="min-w-44 flex-[2] py-2">
+                      <span className="block text-xs font-medium text-muted-foreground">Regla de costo</span>
+                      <span className="mt-1 block text-sm font-medium">{automaticDiscountLabel.replace('Descuento automático: ', '')}</span>
                     </div>
-                    {!finalised && (
-                      <>
-                        <label className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-bold">
-                          <input
-                            type="checkbox"
-                            checked={includePhysical}
-                            onChange={(event) => setIncludePhysical(event.target.checked)}
-                            className="h-4 w-4 accent-primary"
-                          />
-                          Incluir conteo físico
-                        </label>
-                        <Button variant="outline" className="min-h-11 gap-2 font-black" disabled={editor.hasPending} onClick={handleExport}>
-                          <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Excel
-                        </Button>
-                        <Button className="min-h-11 gap-2 font-black" disabled={editor.hasPending || finalizeMutation.isPending || validationBlocksFinalize} onClick={handleFinalize}>
-                          <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Finalizar
-                        </Button>
-                      </>
-                    )}
                   </div>}
-                </div>
                 {editor.saveState !== 'idle' && (
-                  <p role="status" aria-live="polite" className={`mt-3 flex items-center gap-2 text-xs font-bold ${editor.saveState === 'error' ? 'text-destructive' : editor.saveState === 'saved' ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>
+                  <p role="status" aria-label="Estado de guardado" aria-live="polite" className={`mt-3 flex items-center gap-2 text-xs font-medium ${editor.saveState === 'error' ? 'text-destructive' : editor.saveState === 'saved' ? 'text-success dark:text-success' : 'text-muted-foreground'}`}>
                     {editor.saveState === 'saving' ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : editor.saveState === 'saved' ? <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> : <AlertCircle aria-hidden="true" className="h-4 w-4" />}
                     {editor.saveState === 'saving' ? 'Guardando cambios…' : editor.saveState === 'saved' ? 'Cambios guardados' : 'No se pudieron guardar los cambios'}
                   </p>
                 )}
               </Card>
 
-              {isReceptionAdmin && <section aria-label="Revisión antes de finalizar" className={`rounded-xl border p-4 ${blockingIssues.length ? 'border-destructive/40 bg-destructive/10' : 'border-emerald-500/30 bg-emerald-500/10'}`}>
+              {isReceptionAdmin && <section aria-label="Revisión antes de finalizar" className={`rounded-xl border px-5 py-4 ${blockingIssues.length ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-card'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                  {blockingIssues.length ? <AlertCircle aria-hidden="true" className="h-5 w-5 text-destructive" /> : <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-emerald-500" />}
+                  {blockingIssues.length ? <AlertCircle aria-hidden="true" className="h-5 w-5 text-destructive" /> : <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-success" />}
                     <div>
-                      <h2 className="font-black">Revisión antes de finalizar</h2>
-                      <p className="text-xs font-bold text-muted-foreground">{blockingIssues.length ? `${blockingIssues.length} problemas bloqueantes` : reviewIssues.length ? `${reviewIssues.length} detalles opcionales` : 'Listo para finalizar'}</p>
+                      <h2 className="font-semibold">{blockingIssues.length ? 'Corrige estos datos para finalizar' : 'Listo para finalizar'}</h2>
+                      {blockingIssues.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{blockingIssues.length} {blockingIssues.length === 1 ? 'dato necesita atención' : 'datos necesitan atención'}</p>}
                     </div>
                   </div>
                   {blockingIssues.length > 3 && (
@@ -715,16 +733,24 @@ export default function Recepciones() {
                   )}
                 </div>
                 {blockingIssues.length === 0 ? (
-                  <p className="mt-2 text-sm font-bold text-muted-foreground">Sin errores bloqueantes. Los detalles opcionales no impiden finalizar.</p>
+                  <p className="mt-2 text-sm text-muted-foreground">{reviewIssues.length ? `${reviewIssues.length} detalles opcionales para revisar. Puedes finalizar la recepción.` : 'Todos los datos necesarios están completos.'}</p>
                 ) : (
-                  <ul className="mt-3 space-y-1.5 text-sm font-bold">
+                  <ul className="mt-3 space-y-1.5 text-sm">
                     {(showAllIssues ? blockingIssues : blockingIssues.slice(0, 3)).map((issue) => <li key={`${issue.itemId}-${issue.code}`}>{issue.message}</li>)}
                   </ul>
                 )}
               </section>}
 
-              <div className="space-y-4">
-                {items.map((item) => {
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <h2 className="font-semibold">Artículos <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">{articleSearch ? `${visibleItems.length} de ${items.length}` : items.length}</span></h2>
+                <label className="reception-search w-full sm:max-w-xs">
+                  <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <input type="search" aria-label="Buscar artículo en recepción" placeholder="Producto o código" value={articleSearch} onChange={(event) => setArticleSearch(event.target.value)} />
+                </label>
+              </div>
+              <div className="space-y-5">
+                {visibleItems.length === 0 && <EmptyState icon={Search} title="No hay artículos con esa búsqueda" description="Busca por nombre, código del proveedor o clave SICAR." />}
+                {visibleItems.map((item) => {
                   let presentation
                   let difference
                   try {
@@ -743,10 +769,10 @@ export default function Recepciones() {
                       : `Sin descuento automático: ${cost.descuento.origen === 'xml' ? 'XML sin descuento' : 'proveedor sin descuento'}`)
                     : ''
                   const ivaLabel = isReceptionAdmin
-                    ? (Number(item.costo_incluye_iva) === 1
-                      ? `IVA incluido ${displayNumber((Number(item.iva_tasa) || 0.16) * 100)}%`
-                      : Number(item.aplica_iva) === 1
-                        ? `IVA ${displayNumber((Number(item.iva_tasa) || 0.16) * 100)}% agregado`
+                    ? (cost.iva.yaIncluido
+                      ? `IVA incluido ${displayNumber(cost.iva.porcentaje * 100)}%`
+                      : cost.iva.aplicado
+                        ? `IVA ${displayNumber(cost.iva.porcentaje * 100)}% agregado`
                         : 'Sin IVA')
                     : ''
                   const comparison = isReceptionAdmin ? priceComparison({
@@ -756,12 +782,24 @@ export default function Recepciones() {
                   const unit = presentation?.esPaquete ? 'cajas' : 'piezas'
                   const differenceSign = difference?.diferencia > 0 ? '+' : ''
                   return (
-                    <article key={item.id} aria-label={`Captura de ${item.desc}`} className={`overflow-hidden rounded-2xl border shadow-sm ${rejected ? 'border-destructive/40 bg-destructive/5' : missing ? 'border-amber-500/40 bg-amber-500/5' : 'border-border bg-card/90'}`}>
+                    <article key={item.id} aria-label={`Captura de ${item.desc}`} className={`overflow-hidden rounded-xl border ${rejected ? 'border-destructive/40 bg-destructive/5' : missing ? 'border-warning/40 bg-warning/5' : 'border-border bg-card'}`}>
+                      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
+                        <div className="min-w-0">
+                          <h3 className="line-clamp-2 text-base font-semibold leading-snug" title={item.desc}>{item.desc}</h3>
+                          <p className="mt-1 text-xs text-muted-foreground">Código del proveedor: <span className="font-mono">{item.cod_prov || 'sin código'}</span></p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {rejected && <span className="rounded-full bg-destructive/10 px-3 py-1.5 text-xs font-semibold text-destructive">En rectificación</span>}
+                          {missing && !rejected && <span className="rounded-full bg-warning/15 px-3 py-1.5 text-xs font-semibold text-warning dark:text-warning">Faltante</span>}
+                          {isReceptionAdmin && !finalised && !rejected && <Button type="button" variant="outline" aria-label={`Mandar a contar ${item.desc}`} disabled={editor.hasPending || rectificationMutation.isPending} onClick={() => handleSendToCount(item.id, item.desc)} className="reception-count-action min-h-11 gap-2 font-medium"><ClipboardCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>Mandar a contar</span></Button>}
+                          {isReceptionAdmin && !finalised && <Button type="button" size="icon" variant="ghost" aria-label={`Eliminar ${item.desc}`} disabled={editor.hasPending} onClick={() => handleDelete(item.id, item.desc)} className="min-h-11 min-w-11 text-muted-foreground hover:text-destructive disabled:opacity-40"><Trash2 aria-hidden="true" className="h-4 w-4" /></Button>}
+                        </div>
+                      </div>
                       <CaptureZoneGrid description={item.desc} zones={isReceptionAdmin ? 4 : 3}>
-                        <section role="group" aria-label={`Factura de ${item.desc}`} className="min-w-0 space-y-3 rounded-xl border border-border bg-background/40 p-3">
-                          <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Factura</h3>
-                          <label className="block text-xs font-black text-muted-foreground">
-                            Cantidad XML
+                        <section role="group" aria-label={`Factura de ${item.desc}`} className="reception-invoice min-w-0 space-y-3">
+                          <h4 className="text-sm font-semibold">En factura</h4>
+                          <label className="block text-xs font-semibold text-muted-foreground">
+                            Cantidad en piezas
                             <input
                               aria-label={`FACTURA ${item.desc}`}
                               type="number"
@@ -770,18 +808,17 @@ export default function Recepciones() {
                               onChange={(event) => editor.setDraftField(item.id, 'cantidad', event.target.value)}
                               onBlur={(event) => editor.saveField(item.id, 'cantidad', event.target.value)}
                               onKeyDown={(event) => saveOnEnter(event, item.id, 'cantidad')}
-                              className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-xl font-black text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                              className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-xl font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                             />
                           </label>
-                          <p className="text-center text-[10px] font-bold text-muted-foreground">piezas facturadas</p>
                         </section>
 
-                        <section role="group" aria-label={`Producto y SICAR de ${item.desc}`} className="min-w-0 space-y-3 rounded-xl border border-border bg-background/40 p-3">
-                          <div className="min-w-0">
-                            <h3 className="line-clamp-2 text-base font-black" title={item.desc}>{item.desc}</h3>
-                            <p className="mt-1 text-xs font-bold text-muted-foreground">Artículo #{item.id} · proveedor {item.cod_prov || 'sin código'}</p>
+                        <section role="group" aria-label={`Producto y SICAR de ${item.desc}`} className="reception-product min-w-0 space-y-3">
+                          <div className="reception-product-columns">
+                          <div className="min-w-0 space-y-2">
+                            <h4 className="text-sm font-semibold">Clave SICAR</h4>
+                            <SicarInput item={item} editor={editor} disabled={finalised} />
                           </div>
-                          <SicarInput item={item} editor={editor} disabled={finalised} />
                           <BranchCatalogLookup
                             code={item.clave_final || item.clave_sicar || item.cod_prov}
                             isReceptionAdmin={isReceptionAdmin}
@@ -791,12 +828,13 @@ export default function Recepciones() {
                               editor.saveField(item.id, 'clave_final', selectedCode)
                             }}
                           />
+                          </div>
                         </section>
 
-                        <section role="group" aria-label={`Físico y caja de ${item.desc}`} className="min-w-0 space-y-3 rounded-xl border border-border bg-background/40 p-3">
-                          <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Físico / Caja</h3>
-                          <label className="block text-xs font-black text-muted-foreground">
-                            Conteo físico
+                        <section role="group" aria-label={`Físico y caja de ${item.desc}`} className="reception-physical min-w-0 space-y-3">
+                          <h4 className="text-sm font-semibold">Lo que llegó</h4>
+                          <label className="block text-xs font-semibold text-muted-foreground">
+                            Conteo físico en {unit}
                             <input
                               aria-label={`FÍSICO ${item.desc}`}
                               type="number"
@@ -805,33 +843,30 @@ export default function Recepciones() {
                               onChange={(event) => editor.setDraftField(item.id, 'existencia_lapiz', event.target.value)}
                               onBlur={(event) => editor.saveField(item.id, 'existencia_lapiz', event.target.value)}
                               onKeyDown={(event) => saveOnEnter(event, item.id, 'existencia_lapiz')}
-                              className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-xl font-black text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                              className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-xl font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                             />
                           </label>
-                          <label className="flex min-h-9 items-center gap-2 text-xs font-black">
+                          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-4">
+                          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
                             <input type="checkbox" aria-label={`Es caja ${item.desc}`} checked={Boolean(Number(item.es_paquete))} disabled={finalised} onChange={(event) => updateField(item.id, 'es_paquete', event.target.checked ? 1 : 0)} className="h-4 w-4 accent-primary" />
                             Es caja
                           </label>
-                          <label className="block text-xs font-black text-muted-foreground">
+                          {Boolean(Number(item.es_paquete)) && <label className="block text-xs font-semibold text-muted-foreground">
                             Piezas por caja
                             <input aria-label={`Piezas por caja ${item.desc}`} type="number" min="1" value={item.piezas_por_paquete} disabled={finalised || !Number(item.es_paquete)} onChange={(event) => editor.setDraftField(item.id, 'piezas_por_paquete', event.target.value)} onBlur={(event) => editor.saveField(item.id, 'piezas_por_paquete', event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-foreground disabled:opacity-50" />
-                          </label>
+                          </label>}
+                          </div>
                           {presentation ? (
-                            <div className="rounded-lg border border-border bg-background/60 p-2">
-                              {presentation.esPaquete && <p className="text-sm font-black">{displayNumber(presentation.cantidadFacturada)} piezas ÷ {displayNumber(presentation.piezasPorPaquete)} = {displayNumber(presentation.cantidadPresentacion)} cajas</p>}
-                              <p className="mt-1 text-xs font-bold text-muted-foreground">Factura {displayNumber(presentation.cantidadPresentacion)} {unit} · Físico {displayNumber(difference.fisico)} · Diferencia {differenceSign}{displayNumber(difference.diferencia)} {unit}</p>
+                            <div className={`rounded-lg px-3 py-2.5 ${difference.diferencia === 0 ? 'bg-success/5' : 'bg-warning/10'}`}>
+                              {presentation.esPaquete && <p className="text-sm font-medium">{displayNumber(presentation.cantidadFacturada)} piezas ÷ {displayNumber(presentation.piezasPorPaquete)} = {displayNumber(presentation.cantidadPresentacion)} cajas</p>}
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Factura {displayNumber(presentation.cantidadPresentacion)} {unit} · Físico {displayNumber(difference.fisico)} · Diferencia {differenceSign}{displayNumber(difference.diferencia)} {unit}</p>
                             </div>
-                          ) : <p className="text-xs font-bold text-destructive">La configuración de caja no es válida.</p>}
+                          ) : <p className="text-xs font-medium text-destructive">La configuración de caja no es válida.</p>}
                         </section>
 
-                        {isReceptionAdmin && <section role="group" aria-label={`Decisión y precios de ${item.desc}`} className="min-w-0 space-y-3 rounded-xl border border-border bg-background/40 p-3">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Decisión / Precios</h3>
-                            {rejected && <span className="rounded-full bg-destructive px-2 py-1 text-[9px] font-black uppercase text-destructive-foreground">En rectificación</span>}
-                            {missing && !rejected && <span className="rounded-full bg-amber-500/15 px-2 py-1 text-[9px] font-black uppercase text-amber-700 dark:text-amber-300">Faltante</span>}
-                          </div>
-                          <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
-                            <label className="block text-xs font-black text-muted-foreground">
+                        {isReceptionAdmin && <section role="group" aria-label={`Decisión y precios de ${item.desc}`} className="reception-prices min-w-0 space-y-3">
+                          <div className="reception-costs grid grid-cols-2 items-end gap-3">
+                            <label className="block text-xs font-semibold text-muted-foreground">
                               Costo capturado
                               <input
                                 aria-label={`COSTO FINAL ${item.desc}`}
@@ -842,61 +877,39 @@ export default function Recepciones() {
                                 onChange={(event) => editor.setDraftField(item.id, 'costo_unitario', event.target.value)}
                                 onBlur={(event) => editor.saveField(item.id, 'costo_unitario', event.target.value)}
                                 onKeyDown={(event) => saveOnEnter(event, item.id, 'costo_unitario')}
-                                className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-base font-black text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                                className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-base font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                               />
                             </label>
-                            <div className="rounded-lg border border-border bg-background/60 p-2">
-                              <p className="text-[10px] font-bold text-muted-foreground">{ivaLabel}</p>
-                              <p className="mt-1 text-[10px] font-bold text-muted-foreground">{discountLabel}</p>
-                              <p className="mt-1 text-sm font-black text-primary">Costo neto {formatMoney(cost.costoFinal)}</p>
+                            <div className="rounded-lg bg-primary/5 px-4 py-3">
+                              <p className="text-base font-semibold tabular-nums text-primary">Costo neto {formatMoney(cost.costoFinal)}</p>
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><span>{ivaLabel}</span>{cost.descuento.aplica ? ` · −${displayNumber(cost.descuento.porcentaje)}%` : ''}</p>
                             </div>
                           </div>
-                          <dl className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="rounded-lg border border-border bg-background/60 p-2">
-                              <dt className="font-black text-muted-foreground">Precio compra</dt>
-                              <dd className="mt-1 text-sm font-black">{formatMoney(comparison.compra)}</dd>
+                          <details className="reception-secondary-details">
+                            <summary className="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm text-muted-foreground">Ver precios de referencia<ChevronDown aria-hidden="true" className="h-4 w-4" /></summary>
+                            <p className="mb-3 text-xs text-muted-foreground">{discountLabel}</p>
+                          <dl className="reception-price-references grid grid-cols-2 gap-x-5 gap-y-3 text-xs">
+                            <div>
+                              <dt className="font-semibold text-muted-foreground">Precio compra</dt>
+                              <dd className="mt-1 text-sm font-semibold">{formatMoney(comparison.compra)}</dd>
                             </div>
-                            <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 p-2">
-                              <dt className="font-black text-blue-700 dark:text-blue-300">Sugerido 20%</dt>
-                              <dd className="mt-1 text-sm font-black text-blue-700 dark:text-blue-300">{formatMoney(comparison.sugerido20)}</dd>
+                            <div>
+                              <dt className="font-semibold text-primary dark:text-primary">Sugerido 20%</dt>
+                              <dd className="mt-1 text-sm font-semibold text-primary dark:text-primary">{formatMoney(comparison.sugerido20)}</dd>
                             </div>
-                            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-2">
-                              <dt className="font-black text-emerald-700 dark:text-emerald-300">Sugerido 30%</dt>
-                              <dd className="mt-1 text-sm font-black text-emerald-700 dark:text-emerald-300">{formatMoney(comparison.sugerido30)}</dd>
+                            <div>
+                              <dt className="font-semibold text-success dark:text-success">Sugerido 30%</dt>
+                              <dd className="mt-1 text-sm font-semibold text-success dark:text-success">{formatMoney(comparison.sugerido30)}</dd>
                             </div>
-                            <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-2">
-                              <dt className="font-black text-amber-700 dark:text-amber-300">Precio venta actual</dt>
-                              <dd className="mt-1 text-sm font-black text-amber-700 dark:text-amber-300">{formatMoney(comparison.ventaActual)}</dd>
+                            <div>
+                              <dt className="font-semibold text-warning dark:text-warning">Precio venta actual</dt>
+                              <dd className="mt-1 text-sm font-semibold text-warning dark:text-warning">{formatMoney(comparison.ventaActual)}</dd>
                             </div>
                           </dl>
-                          <p className={`rounded-lg px-3 py-2 text-center text-xs font-black ${comparison.gananciaActual >= 0 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-destructive/10 text-destructive'}`}>
+                          <p className={`mt-4 text-sm font-medium ${comparison.gananciaActual >= 0 ? 'text-success dark:text-success' : 'text-destructive'}`}>
                             Ganancia real {formatMoney(comparison.gananciaActual)} · {displayNumber(comparison.margenActual)}%
                           </p>
-                          {!finalised && !rejected && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              aria-label={`Mandar a contar ${item.desc}`}
-                              disabled={editor.hasPending || rectificationMutation.isPending}
-                              onClick={() => handleSendToCount(item.id, item.desc)}
-                              className="min-h-11 w-full gap-2 whitespace-normal border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
-                            >
-                              <ClipboardCheck aria-hidden="true" className="h-4 w-4 shrink-0" /> Mandar a contar
-                            </Button>
-                          )}
-                          {!finalised && (
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Eliminar ${item.desc}`}
-                              disabled={editor.hasPending}
-                              onClick={() => handleDelete(item.id, item.desc)}
-                              className="min-h-11 min-w-11 text-destructive disabled:opacity-40"
-                            >
-                              <Trash2 aria-hidden="true" className="h-4 w-4" />
-                            </Button>
-                          )}
+                          </details>
                         </section>}
                       </CaptureZoneGrid>
                     </article>
@@ -904,15 +917,32 @@ export default function Recepciones() {
                 })}
               </div>
 
+              {isReceptionAdmin && !finalised && (
+                <Card className="reception-actions flex flex-wrap items-center justify-between gap-4 border-border bg-card p-5 shadow-none">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Button variant="outline" className="min-h-11 gap-2 font-semibold" disabled={editor.hasPending} onClick={handleExport}>
+                      <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Exportar Excel
+                    </Button>
+                    <label className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
+                      <input type="checkbox" checked={includePhysical} onChange={(event) => setIncludePhysical(event.target.checked)} className="h-4 w-4 accent-primary" />
+                      Incluir conteo físico
+                    </label>
+                  </div>
+                  <Button className="min-h-11 gap-2 font-semibold" disabled={editor.hasPending || finalizeMutation.isPending || validationBlocksFinalize} onClick={handleFinalize}>
+                    <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Finalizar recepción
+                  </Button>
+                </Card>
+              )}
+
               {canManageNotes && (
-                <Card className="border-border bg-card/90 p-4 shadow-sm">
+                <Card className="border-border bg-card p-4">
                   <Button
                     type="button"
                     variant="ghost"
                     aria-expanded={invoiceOptionsExpanded}
                     aria-controls="invoice-note-options"
                     aria-label="Más opciones de factura"
-                    className="min-h-11 w-full justify-start gap-2 font-black"
+                    className="min-h-11 w-full justify-start gap-2 font-semibold"
                     onClick={() => setInvoiceOptionsExpanded((current) => !current)}
                   >
                     <Save aria-hidden="true" className="h-5 w-5 text-primary" />
@@ -922,25 +952,25 @@ export default function Recepciones() {
                   {invoiceOptionsExpanded && (
                     <div id="invoice-note-options">
                       <div className="mt-3 grid gap-3 md:grid-cols-[12rem_1fr_auto] md:items-end">
-                        <label className="text-xs font-black text-muted-foreground">
+                        <label className="text-xs font-semibold text-muted-foreground">
                           Nota para
                           <select value={noteTarget} onChange={(event) => setNoteTarget(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground">
                             <option value="factura">Factura completa</option>
                             {items.map((item) => <option key={item.id} value={item.id}>{item.desc}</option>)}
                           </select>
                         </label>
-                        <label className="text-xs font-black text-muted-foreground">
+                        <label className="text-xs font-semibold text-muted-foreground">
                           Nota
                           <input value={noteText} onChange={(event) => setNoteText(event.target.value)} placeholder="Escribe una observación verificable" className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
                         </label>
-                        <Button type="button" className="min-h-11 font-black" disabled={!noteText.trim() || noteMutation.isPending || editor.hasPending} onClick={() => noteMutation.mutate()}>
+                        <Button type="button" className="min-h-11 font-semibold" disabled={!noteText.trim() || noteMutation.isPending || editor.hasPending} onClick={() => noteMutation.mutate()}>
                           Guardar nota
                         </Button>
                       </div>
                       {noteDetails?.notas?.length > 0 && (
                         <ul className="mt-4 space-y-2">
                           {noteDetails.notas.slice(0, 5).map((note) => (
-                            <li key={note.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-xs font-bold">
+                            <li key={note.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-xs font-medium">
                               {note.nota} <span className="text-muted-foreground">· {note.usuario}</span>
                             </li>
                           ))}
@@ -955,6 +985,7 @@ export default function Recepciones() {
             <EmptyState icon={AlertCircle} title="No se pudo cargar la recepción" />
           )}
         </section>
+        </div>
       </div>
 
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto bg-card p-6" showCloseButton={false}>
@@ -973,7 +1004,7 @@ export default function Recepciones() {
             previewMutation.mutate()
           }}
         >
-          <label htmlFor="reception-upload" className="block text-sm font-black">
+          <label htmlFor="reception-upload" className="block text-sm font-semibold">
             Archivos XML o CSV
           </label>
           <input
@@ -985,14 +1016,14 @@ export default function Recepciones() {
               setUploadFiles(Array.from(event.target.files || []))
               setUploadPreview(null)
             }}
-            className="w-full rounded-xl border-2 border-dashed border-border bg-background px-4 py-6 text-sm font-bold file:mr-4 file:rounded-lg file:border-0 file:bg-primary file:px-4 file:py-2 file:font-bold file:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full rounded-xl border border-dashed border-border bg-background px-4 py-6 text-sm font-medium file:mr-4 file:rounded-lg file:border-0 file:bg-primary file:px-4 file:py-2 file:font-medium file:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
 
           {uploadPreview?.preview?.length > 0 && (
             <section aria-label="Vista previa de archivos">
               <div className="mb-3 flex items-center gap-2">
                 <FileSearch aria-hidden="true" className="h-5 w-5 text-primary" />
-                <h3 className="font-black">Vista previa</h3>
+                <h3 className="font-semibold">Vista previa</h3>
               </div>
               <ul className="space-y-2">{uploadPreview.preview.map((entry) => <PreviewSummary key={`${entry.folio}-${entry.clasificacion}`} entry={entry} />)}</ul>
             </section>
@@ -1000,11 +1031,11 @@ export default function Recepciones() {
 
           <DialogFooter className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setShowUploadModal(false)}>Cancelar</Button>
-            <Button type="submit" variant="secondary" className="min-h-11 gap-2 font-black" disabled={uploadFiles.length === 0 || previewMutation.isPending}>
+            <Button type="submit" variant="secondary" className="min-h-11 gap-2 font-semibold" disabled={uploadFiles.length === 0 || previewMutation.isPending}>
               {previewMutation.isPending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <FileSearch aria-hidden="true" className="h-4 w-4" />}
               Revisar archivos
             </Button>
-            <Button type="button" className="min-h-11 gap-2 font-black" disabled={!uploadPreview?.puedeGuardar || uploadMutation.isPending || editor.hasPending} onClick={handleUpload}>
+            <Button type="button" className="min-h-11 gap-2 font-semibold" disabled={!uploadPreview?.puedeGuardar || uploadMutation.isPending || editor.hasPending} onClick={handleUpload}>
               {uploadMutation.isPending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Upload aria-hidden="true" className="h-4 w-4" />}
               Importar {uploadFiles.length} {uploadFiles.length === 1 ? 'archivo' : 'archivos'}
             </Button>

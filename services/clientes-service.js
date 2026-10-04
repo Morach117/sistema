@@ -145,6 +145,49 @@ function mapCliente(row) {
   return { ...row, activo: Boolean(row.activo), version: Number(row.version) };
 }
 
+function visibleCustomerPredicate(customerIdColumn = 'clientes.id') {
+  // Delivered sync operations are retained; the marker keeps removals permanent across later edits.
+  return `NOT EXISTS (
+    SELECT 1 FROM cliente_operaciones_sync AS eliminacion
+     WHERE eliminacion.entidad = 'cliente'
+       AND eliminacion.entidad_id = ${customerIdColumn}
+       AND JSON_UNQUOTE(JSON_EXTRACT(eliminacion.payload, '$._eliminado')) = 'true'
+  )`;
+}
+
+function mapStatistics(row = {}) {
+  return {
+    totalCompras: Number(row.total_compras || 0),
+    totalGastado: Number(row.total_gastado || 0),
+    ticketPromedio: Number(row.ticket_promedio || 0),
+    ultimaCompra: row.ultima_compra || null
+  };
+}
+
+// Purchases are stored in UTC. Calendar filters follow the store's Mexico City clock.
+const reportingZone = 'America/Mexico_City';
+const calendarParts = new Intl.DateTimeFormat('en-CA', {
+  timeZone: reportingZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+});
+function localMonthStart(year, month) {
+  const target = Date.UTC(year, month - 1, 1);
+  let instant = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = Object.fromEntries(calendarParts.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
+    const local = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+    instant += target - local;
+  }
+  return new Date(instant).toISOString().slice(0, 19).replace('T', ' ');
+}
+function purchasePeriod(mes) {
+  if (mes === undefined || mes === null || mes === '' || mes === 'todos') return null;
+  if (typeof mes !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new ClientesServiceError('El mes debe tener el formato AAAA-MM.');
+  const [year, month] = mes.split('-').map(Number);
+  if (year < 1000 || year > 9998) throw new ClientesServiceError('El año del mes está fuera de rango.');
+  return { mes, inicio: localMonthStart(year, month), fin: localMonthStart(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1), zonaHoraria: reportingZone };
+}
+
 function parsedJson(value) {
   if (value === null || value === undefined || typeof value !== 'string') return value;
   try {
@@ -207,6 +250,7 @@ async function recordMutation(connection, createUuid, {
   entity,
   entityId,
   action,
+  auditAction = action,
   version,
   payload,
   auditDetail = payload
@@ -223,7 +267,7 @@ async function recordMutation(connection, createUuid, {
     `INSERT INTO cliente_bitacora
        (id, sucursal_id, usuario_id, entidad, entidad_id, accion, detalle)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [auditId, branchId, actorIdentifier(actorId), entity, entityId, action, JSON.stringify(auditDetail)]
+    [auditId, branchId, actorIdentifier(actorId), entity, entityId, auditAction, JSON.stringify(auditDetail)]
   );
 }
 
@@ -242,7 +286,7 @@ function createClientesService({
       const search = String(buscar || '').trim();
       if (search.length > 120) throw new ClientesServiceError('La búsqueda es demasiado larga.');
       const desiredActive = activeFilter(activo);
-      const clauses = [];
+      const clauses = [visibleCustomerPredicate()];
       const parameters = [];
       if (search) {
         const term = `%${search}%`;
@@ -278,8 +322,145 @@ function createClientesService({
       };
     },
 
-    async getCliente({ clienteId } = {}) {
+    async rankClientes({ pagina, limite, buscar = '', activo = 'todos', mes } = {}) {
+      const page = pagination({ pagina, limite });
+      const period = purchasePeriod(mes);
+      const search = String(buscar || '').trim();
+      if (search.length > 120) throw new ClientesServiceError('La búsqueda es demasiado larga.');
+      const desiredActive = activeFilter(activo);
+      const clauses = [visibleCustomerPredicate('cliente.id')];
+      const parameters = [];
+      if (search) {
+        const term = `%${search}%`;
+        clauses.push('(cliente.nombre LIKE ? OR cliente.telefono LIKE ? OR cliente.correo LIKE ?)');
+        parameters.push(term, term, term);
+      }
+      if (desiredActive !== null) {
+        clauses.push('cliente.activo = ?');
+        parameters.push(desiredActive);
+      }
+      const filter = clauses.length ? ` AND ${clauses.join(' AND ')}` : '';
+      const periodParameters = period ? [period.inicio, period.fin] : [];
+      const purchaseTotalsJoin = `INNER JOIN (
+        SELECT cliente_id, COUNT(*) AS total_compras, SUM(total) AS total_gastado,
+               AVG(total) AS ticket_promedio, DATE_FORMAT(MAX(fecha_compra), '%Y-%m-%dT%H:%i:%sZ') AS ultima_compra
+          FROM cliente_compras
+         ${period ? 'WHERE fecha_compra >= ? AND fecha_compra < ?' : ''}
+         GROUP BY cliente_id
+      ) AS estadisticas ON estadisticas.cliente_id = cliente.id`;
+      const [summaryRows] = await database.execute(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(estadisticas.total_compras), 0) AS total_compras,
+                COALESCE(SUM(estadisticas.total_gastado), 0) AS total_gastado,
+                COALESCE(SUM(estadisticas.total_gastado) / NULLIF(SUM(estadisticas.total_compras), 0), 0) AS ticket_promedio,
+                MAX(estadisticas.ultima_compra) AS ultima_compra
+           FROM clientes AS cliente
+           ${purchaseTotalsJoin}
+          WHERE 1 = 1${filter}`,
+        [...periodParameters, ...parameters]
+      );
+      const total = Number(summaryRows[0]?.total || 0);
+      const offset = (page.pagina - 1) * page.limite;
+      const [rows] = await database.execute(
+        `SELECT cliente.id, cliente.nombre, cliente.telefono, cliente.correo, cliente.activo,
+                cliente.origen_sucursal_id, sucursal_origen.nombre AS origen_sucursal_nombre,
+                estadisticas.total_compras, estadisticas.total_gastado,
+                estadisticas.ticket_promedio, estadisticas.ultima_compra
+           FROM clientes AS cliente
+           ${purchaseTotalsJoin}
+           LEFT JOIN sucursales AS sucursal_origen ON sucursal_origen.id = cliente.origen_sucursal_id
+          WHERE 1 = 1${filter}
+          ORDER BY estadisticas.total_gastado DESC, estadisticas.total_compras DESC,
+                   cliente.nombre ASC, cliente.id ASC
+          LIMIT ? OFFSET ?`,
+        [...periodParameters, ...parameters, page.limite, offset]
+      );
+      return {
+        data: rows.map((row) => ({
+          id: row.id,
+          nombre: row.nombre,
+          telefono: row.telefono,
+          correo: row.correo,
+          activo: Boolean(row.activo),
+          origen_sucursal_id: row.origen_sucursal_id,
+          origen_sucursal_nombre: row.origen_sucursal_nombre,
+          estadisticas: mapStatistics(row)
+        })),
+        paginacion: {
+          ...page,
+          total,
+          totalPaginas: Math.ceil(total / page.limite)
+        },
+        resumen: { clientesConCompras: total, ...mapStatistics(summaryRows[0]) },
+        ...(period ? { periodo: period } : {})
+      };
+    },
+
+    async purchaseAnalytics({ clienteId, buscar = '', activo = 'todos' } = {}) {
+      const search = String(buscar || '').trim();
+      if (search.length > 120) throw new ClientesServiceError('La búsqueda es demasiado larga.');
+      const clauses = [visibleCustomerPredicate('cliente.id')];
+      const parameters = [];
+      if (clienteId) { clauses.push('cliente.id = ?'); parameters.push(normalizeUuid(clienteId, 'El cliente')); }
+      if (search) { clauses.push('(cliente.nombre LIKE ? OR cliente.telefono LIKE ? OR cliente.correo LIKE ?)'); parameters.push(...Array(3).fill(`%${search}%`)); }
+      const active = activeFilter(activo);
+      if (active !== null) { clauses.push('cliente.activo = ?'); parameters.push(active); }
+      // Build exact local-month UTC boundaries in Node, independent of MySQL timezone tables.
+      const [extent] = await database.execute(
+        `SELECT DATE_FORMAT(MIN(compra.fecha_compra), '%Y-%m-%dT%H:%i:%sZ') AS primera, DATE_FORMAT(MAX(compra.fecha_compra), '%Y-%m-%dT%H:%i:%sZ') AS ultima
+           FROM cliente_compras AS compra JOIN clientes AS cliente ON cliente.id = compra.cliente_id
+          WHERE ${visibleCustomerPredicate('cliente.id')}`
+      );
+      if (!extent[0]?.primera) return { mesesDisponibles: [], evolucion: [], zonaHoraria: reportingZone };
+      const toInstant = (value) => value instanceof Date ? value : new Date(String(value).replace(' ', 'T') + (String(value).endsWith('Z') ? '' : 'Z'));
+      const toMonth = (date) => {
+        const parts = Object.fromEntries(calendarParts.formatToParts(date).map((part) => [part.type, part.value]));
+        return `${parts.year}-${parts.month}`;
+      };
+      const first = toMonth(toInstant(extent[0].primera));
+      const last = toMonth(new Date(Math.max(new Date().getTime(), toInstant(extent[0].ultima).getTime())));
+      const months = [];
+      let [year, month] = first.split('-').map(Number);
+      while (`${year}-${String(month).padStart(2, '0')}` <= last) {
+        if (months.length >= 2400) throw new ClientesServiceError('El rango de fechas de compras supera 200 años.');
+        months.push(`${year}-${String(month).padStart(2, '0')}`);
+        if (month === 12) { month = 1; year += 1; } else month += 1;
+      }
+      const boundaries = months.map((value) => purchasePeriod(value));
+      const rangeParameters = boundaries.flatMap((period) => [period.mes, period.inicio, period.fin]);
+      const periods = boundaries.map(() => 'SELECT ? AS mes, ? AS inicio, ? AS fin').join(' UNION ALL ');
+      const [rows] = await database.execute(
+        `SELECT periodo.mes, COUNT(*) AS total_compras, SUM(compra.total) AS total_gastado,
+                AVG(compra.total) AS ticket_promedio, COUNT(DISTINCT compra.cliente_id) AS clientes_con_compras
+           FROM (${periods}) AS periodo
+           JOIN cliente_compras AS compra ON compra.fecha_compra >= periodo.inicio AND compra.fecha_compra < periodo.fin
+           JOIN clientes AS cliente ON cliente.id = compra.cliente_id
+          WHERE ${clauses.join(' AND ')} GROUP BY periodo.mes ORDER BY periodo.mes ASC`,
+        [...rangeParameters, ...parameters]
+      );
+      const byMonth = new Map(rows.map((row) => [row.mes, row]));
+      return {
+        mesesDisponibles: [...months].reverse(),
+        evolucion: months.map((mes) => ({ mes, ...mapStatistics(byMonth.get(mes)), clientesConCompras: Number(byMonth.get(mes)?.clientes_con_compras || 0) })),
+        zonaHoraria: reportingZone
+      };
+    },
+
+    async getCliente({ clienteId, includeAdminDetails = true, mes } = {}) {
       const id = normalizeUuid(clienteId, 'El cliente');
+      const period = purchasePeriod(mes);
+      if (!includeAdminDetails) {
+        const [rows] = await database.execute(
+          `SELECT id, nombre, telefono, correo, notas, activo, version
+             FROM clientes
+            WHERE id = ?
+              AND ${visibleCustomerPredicate()}
+            LIMIT 1`,
+          [id]
+        );
+        if (rows.length !== 1) throw new ClientesServiceError('El cliente no existe.', 404);
+        return mapCliente(rows[0]);
+      }
       const [rows] = await database.execute(
         `SELECT cliente.id, cliente.origen_sucursal_id, cliente.nombre, cliente.telefono,
                 cliente.correo, cliente.notas, cliente.activo, cliente.version,
@@ -312,6 +493,7 @@ function createClientesService({
               LIMIT 1
            )
           WHERE cliente.id = ?
+            AND ${visibleCustomerPredicate('cliente.id')}
           LIMIT 1`,
         [id]
       );
@@ -320,42 +502,47 @@ function createClientesService({
         `SELECT COUNT(*) AS total_compras,
                 COALESCE(SUM(total), 0) AS total_gastado,
                 COALESCE(AVG(total), 0) AS ticket_promedio,
-                MAX(fecha_compra) AS ultima_compra
+                DATE_FORMAT(MAX(fecha_compra), '%Y-%m-%dT%H:%i:%sZ') AS ultima_compra
            FROM cliente_compras
-          WHERE cliente_id = ?`,
-        [id]
+          WHERE cliente_id = ?${period ? ' AND fecha_compra >= ? AND fecha_compra < ?' : ''}`,
+        period ? [id, period.inicio, period.fin] : [id]
       );
       const statistics = statisticsRows[0] || {};
       return {
         ...mapCliente(rows[0]),
-        estadisticas: {
-          totalCompras: Number(statistics.total_compras || 0),
-          totalGastado: Number(statistics.total_gastado || 0),
-          ticketPromedio: Number(statistics.ticket_promedio || 0),
-          ultimaCompra: statistics.ultima_compra || null,
-        },
+        estadisticas: mapStatistics(statistics),
+        periodo: period,
       };
     },
 
-    async listPurchases({ clienteId, pagina, limite } = {}) {
+    async listPurchases({ clienteId, pagina, limite, mes } = {}) {
       const id = normalizeUuid(clienteId, 'El cliente');
       const page = pagination({ pagina, limite });
-      const [countRows] = await database.execute(
-        'SELECT COUNT(*) AS total FROM cliente_compras WHERE cliente_id = ?',
+      const period = purchasePeriod(mes);
+      const parameters = period ? [id, period.inicio, period.fin] : [id];
+      const [customerRows] = await database.execute(
+        `SELECT id FROM clientes
+          WHERE id = ? AND ${visibleCustomerPredicate()}
+          LIMIT 1`,
         [id]
+      );
+      if (customerRows.length !== 1) throw new ClientesServiceError('El cliente no existe.', 404);
+      const [countRows] = await database.execute(
+        `SELECT COUNT(*) AS total FROM cliente_compras WHERE cliente_id = ?${period ? ' AND fecha_compra >= ? AND fecha_compra < ?' : ''}`,
+        parameters
       );
       const total = Number(countRows[0]?.total || 0);
       const offset = (page.pagina - 1) * page.limite;
       const [rows] = await database.execute(
         `SELECT compra.id, compra.cliente_id, compra.sucursal_id, compra.folio_ticket,
-                compra.total, compra.detalle, compra.fecha_compra, compra.version,
+                compra.total, compra.detalle, DATE_FORMAT(compra.fecha_compra, '%Y-%m-%dT%H:%i:%s.%fZ') AS fecha_compra, compra.version,
                 compra.creado_en, compra.actualizado_en, sucursal.nombre AS sucursal_nombre
            FROM cliente_compras AS compra
            LEFT JOIN sucursales AS sucursal ON sucursal.id = compra.sucursal_id
-          WHERE compra.cliente_id = ?
+          WHERE compra.cliente_id = ?${period ? ' AND compra.fecha_compra >= ? AND compra.fecha_compra < ?' : ''}
           ORDER BY compra.fecha_compra DESC, compra.id DESC
           LIMIT ? OFFSET ?`,
-        [id, page.limite, offset]
+        [...parameters, page.limite, offset]
       );
       return {
         data: rows.map(mapPurchase),
@@ -415,11 +602,11 @@ function createClientesService({
           `SELECT id, origen_sucursal_id, nombre, telefono, correo, notas, activo, version
              FROM clientes
             WHERE id = ?
+              AND ${visibleCustomerPredicate()}
             FOR UPDATE`,
           [id]
         );
         if (rows.length !== 1) throw new ClientesServiceError('El cliente no existe.', 404);
-        if (!rows[0].activo) throw new ClientesServiceError('El cliente está desactivado.', 409);
         const client = {
           id,
           origen_sucursal_id: rows[0].origen_sucursal_id,
@@ -427,7 +614,7 @@ function createClientesService({
           telefono: optionalText(telefono, 'El teléfono', 40, rows[0].telefono),
           correo: emailAddress(correo, rows[0].correo),
           notas: optionalText(notas, 'Las notas', 65_535, rows[0].notas),
-          activo: true,
+          activo: Boolean(rows[0].activo),
           version: Number(rows[0].version) + 1
         };
         await connection.execute(
@@ -458,6 +645,7 @@ function createClientesService({
           `SELECT id, origen_sucursal_id, nombre, telefono, correo, notas, activo, version
              FROM clientes
             WHERE id = ?
+              AND ${visibleCustomerPredicate()}
             FOR UPDATE`,
           [id]
         );
@@ -486,6 +674,51 @@ function createClientesService({
       });
     },
 
+    async deleteCliente({ clienteId, actorId, requestId } = {}) {
+      const id = normalizeUuid(clienteId, 'El cliente');
+      return inTransaction(database, requestId, async (connection) => {
+        const branchId = await localBranchId(connection);
+        const [rows] = await connection.execute(
+          `SELECT id, origen_sucursal_id, nombre, telefono, correo, notas, activo, version
+             FROM clientes
+            WHERE id = ?
+            FOR UPDATE`,
+          [id]
+        );
+        if (rows.length !== 1) throw new ClientesServiceError('El cliente no existe.', 404);
+        const [deletedRows] = await connection.execute(
+          `SELECT id FROM cliente_operaciones_sync
+            WHERE entidad = 'cliente' AND entidad_id = ?
+              AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$._eliminado')) = 'true'
+            LIMIT 1`,
+          [id]
+        );
+        if (deletedRows.length) return { id, eliminado: true };
+        const client = {
+          ...mapCliente(rows[0]),
+          activo: false,
+          version: Number(rows[0].version) + 1,
+          _eliminado: true
+        };
+        await connection.execute(
+          'UPDATE clientes SET activo = 0, version = ? WHERE id = ?',
+          [client.version, id]
+        );
+        await recordMutation(connection, createUuid, {
+          branchId,
+          actorId,
+          entity: 'cliente',
+          entityId: id,
+          action: 'desactivar',
+          auditAction: 'eliminar',
+          version: client.version,
+          payload: client,
+          auditDetail: { anterior: mapCliente(rows[0]), actual: client }
+        });
+        return { id, eliminado: true };
+      });
+    },
+
     async registerPurchase({
       clienteId,
       folio_ticket,
@@ -503,7 +736,9 @@ function createClientesService({
       return inTransaction(database, requestId, async (connection) => {
         const branchId = await localBranchId(connection);
         const [customerRows] = await connection.execute(
-          'SELECT id, activo FROM clientes WHERE id = ? FOR UPDATE',
+          `SELECT id, activo FROM clientes
+            WHERE id = ? AND ${visibleCustomerPredicate()}
+            FOR UPDATE`,
           [customerId]
         );
         if (customerRows.length !== 1) throw new ClientesServiceError('El cliente no existe.', 404);

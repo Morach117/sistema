@@ -80,7 +80,7 @@ function resolveDiscount({
   }
 
   const normalizedProvider = providerFrom({ nombre: proveedor });
-  if (normalizedProvider === 'PAOLA') {
+  if (normalizedProvider === 'PAOLA' || normalizedProvider === 'MANUAL') {
     return { aplica: true, porcentaje: discountRate, origen: 'proveedor' };
   }
   if (normalizedProvider === 'TONY') {
@@ -152,12 +152,17 @@ function calculateCost({
     costo_incluye_iva,
     aplicaDescuento,
     aplica_descuento,
+    aplicaDescuentoManual,
+    aplica_descuento_manual,
     source: metadata
   });
   const explicitIvaRate = numeric(persistedVat.iva_tasa);
-  const alreadyIncludesVat = truthyFlag(persistedVat.costo_incluye_iva);
-  const ivaRate = explicitIvaRate || ((alreadyIncludesVat || truthyFlag(persistedVat.aplica_iva)) ? 0.16 : 0);
-  const costoConIva = alreadyIncludesVat
+  const normalizedProvider = providerFrom({ nombre: proveedor });
+  const manualDiscount = aplicaDescuentoManual ?? aplica_descuento_manual;
+  const excludesVat = normalizedProvider === 'MANUAL' || truthyFlag(manualDiscount);
+  const alreadyIncludesVat = !excludesVat && truthyFlag(persistedVat.costo_incluye_iva);
+  const ivaRate = excludesVat ? 0 : explicitIvaRate || ((alreadyIncludesVat || truthyFlag(persistedVat.aplica_iva)) ? 0.16 : 0);
+  const costoConIva = excludesVat || alreadyIncludesVat
     ? costoBase
     : round(costoBase * (ivaRate > 0 ? (1 + ivaRate) : 1));
   const descuento = resolveDiscount({
@@ -259,6 +264,8 @@ function buildReceptionSummary(items) {
       costoUnitario: item?.costo_unitario,
       proveedor: item?.proveedor,
       aplicaIva: item?.aplica_iva,
+      ivaTasa: item?.iva_tasa,
+      costoIncluyeIva: item?.costo_incluye_iva,
       aplicaDescuento: item?.aplica_descuento,
       aplicaDescuentoManual: item?.aplica_descuento_manual,
       source: item?.source,

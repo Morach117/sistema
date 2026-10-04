@@ -1,3 +1,4 @@
+import ManagementHeader from '@/components/management/ManagementHeader'
 import { useState, useRef, useEffect } from 'react'
 import axios from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -316,22 +317,16 @@ export default function Bodega() {
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-3xl font-black text-slate-100 tracking-tight flex items-center gap-3">
-            <Box className="w-8 h-8 text-indigo-500" />
-            Bodega / Inventario
-          </h1>
-          <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold mt-1">Gestión de existencias en almacén</p>
-        </div>
-        <div className="flex max-w-full overflow-x-auto bg-slate-900/50 p-1 rounded-xl border border-slate-800/60 shadow-inner">
+    <div className="page-workspace space-y-6">
+      <div className="grid gap-4">
+        <ManagementHeader icon={Box} eyebrow="Almacén · Existencias" title="Bodega / Inventario" description="Captura existencias, registra salidas y consulta tu almacén en un solo lugar." />
+        <div className="management-mode-switch flex">
           <button
             type="button"
             aria-pressed={activeTab === 'captura'}
             onClick={() => setActiveTab('captura')}
-            className={`px-4 py-2 rounded-lg text-sm font-black transition-all ${
-              activeTab === 'captura' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:text-slate-300'
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+              activeTab === 'captura' ? 'bg-primary text-primary-foreground ' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             Modo Captura
@@ -340,8 +335,8 @@ export default function Bodega() {
             type="button"
             aria-pressed={activeTab === 'salida'}
             onClick={() => setActiveTab('salida')}
-            className={`px-4 py-2 rounded-lg text-sm font-black transition-all ${
-              activeTab === 'salida' ? 'bg-rose-600 text-white shadow-md' : 'text-slate-500 hover:text-slate-300'
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+              activeTab === 'salida' ? 'bg-destructive/10 text-destructive ' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             Modo Salida (Bajar)
@@ -350,8 +345,8 @@ export default function Bodega() {
             type="button"
             aria-pressed={activeTab === 'inventario'}
             onClick={() => setActiveTab('inventario')}
-            className={`px-4 py-2 rounded-lg text-sm font-black transition-all flex items-center gap-2 ${
-              activeTab === 'inventario' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-500 hover:text-slate-300'
+            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 ${
+              activeTab === 'inventario' ? 'bg-primary text-primary-foreground ' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             <Database className="w-4 h-4" /> Consultar Bodega
@@ -359,14 +354,20 @@ export default function Bodega() {
         </div>
       </div>
 
+      <div className="management-context" role="status" aria-live="polite">
+        <p>{activeTab === 'captura' ? 'Captura las cantidades físicas y confirma el movimiento al terminar.' : activeTab === 'salida' ? 'Escanea los productos que salen de bodega y revisa las cantidades antes de confirmar.' : 'Busca productos, selecciona los que necesitas y consulta sus movimientos.'}</p>
+        {activeTab === 'captura' && <span className="font-semibold text-foreground">{capturedItems.length} productos en captura</span>}
+        {activeTab === 'salida' && <span className="font-semibold text-foreground">{salidaItems.length} productos en salida</span>}
+      </div>
+
       {activeTab === 'captura' ? (
         <>
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button 
               onClick={handleExportExcel} 
               disabled={capturedItems.length === 0}
               variant="outline"
-              className="gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/20 transition-all font-bold active:scale-95 px-4"
+              className="gap-2 bg-success/10 hover:bg-success/20 text-success border-success/20 transition-all font-medium px-4"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Generar Excel
@@ -374,40 +375,41 @@ export default function Bodega() {
             <Button 
               onClick={handleSave} 
               disabled={capturedItems.length === 0 || isSaving}
-              className="gap-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-lg shadow-indigo-500/20 transition-all font-bold active:scale-95 px-6"
+              className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl transition-all font-medium px-6"
             >
               <Save className="w-4 h-4" />
               {isSaving ? 'Guardando...' : 'Confirmar Movimiento'}
             </Button>
           </div>
 
-          <Card className="glass-panel border-dashed border-2 border-slate-700/50 bg-slate-900/20">
+          <Card className="management-scanner">
         <CardContent className="p-6">
-          <form onSubmit={handleScan} className="flex gap-4">
-            <div className="relative flex-1">
+          <form onSubmit={handleScan} className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
               <input
                 ref={inputRef}
+                aria-label="Escanear producto para capturar existencias"
                 autoFocus
                 type="text"
-                className="w-full pl-12 pr-4 py-4 text-lg font-mono border border-slate-800 bg-slate-950/50 text-slate-200 placeholder-slate-600 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all shadow-inner"
-                placeholder="Escanee código de barras o escriba clave y presione Enter..."
+                className="w-full pl-12 pr-4 py-4 text-lg font-mono border border-border bg-background text-foreground placeholder:text-muted-foreground rounded-xl focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
+                placeholder="Código de barras o clave SICAR"
                 value={scanInput}
                 onChange={(e) => setScanInput(e.target.value)}
               />
-              <Barcode className="absolute left-4 top-4 w-6 h-6 text-slate-500" />
+              <Barcode className="absolute left-4 top-4 w-6 h-6 text-muted-foreground" />
             </div>
-            <Button type="submit" size="lg" className="h-[60px] px-8 rounded-xl font-black tracking-wide bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-colors">
+            <Button type="submit" size="lg" className="h-[60px] px-8 rounded-xl font-semibold tracking-wide bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors">
               Agregar
             </Button>
           </form>
         </CardContent>
       </Card>
 
-      <Card className="glass-panel overflow-hidden">
+      <Card className="border border-border bg-card overflow-hidden">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-900/50 border-b border-slate-800/60 text-slate-500 uppercase tracking-widest text-[10px] font-black">
+              <thead className="bg-card border-b border-border text-muted-foreground text-xs font-semibold">
                 <tr>
                   <th className="px-6 py-4">Clave SICAR</th>
                   <th className="px-6 py-4">Descripción</th>
@@ -417,17 +419,17 @@ export default function Bodega() {
                   <th className="px-6 py-4 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-border">
                 {capturedItems.length > 0 ? (
                   capturedItems.map((item) => (
-                    <tr key={item.clave_sicar} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="px-6 py-4 font-black text-slate-200">{item.clave_sicar}</td>
-                      <td className="px-6 py-4 font-medium text-slate-400">{item.descripcion || 'N/A'}</td>
-                      <td className="px-6 py-4 text-center font-bold text-slate-500">{item.existencia}</td>
+                    <tr key={item.clave_sicar} className="hover:bg-accent transition-colors">
+                      <td className="px-6 py-4 font-semibold text-foreground">{item.clave_sicar}</td>
+                      <td className="px-6 py-4 font-medium text-muted-foreground">{item.descripcion || 'N/A'}</td>
+                      <td className="px-6 py-4 text-center font-medium text-muted-foreground">{item.existencia}</td>
                       <td className="px-6 py-4 text-center">
                         <input
                           type="number"
-                          className="w-24 px-2 py-1.5 text-center font-bold border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all shadow-inner"
+                          className="w-24 px-2 py-1.5 text-center font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
                           value={item.cantidad}
                           onChange={(e) => handleQuantityChange(item.clave_sicar, e.target.value)}
                         />
@@ -435,7 +437,7 @@ export default function Bodega() {
                       <td className="px-6 py-4">
                          <input
                           type="text"
-                          className="w-full px-3 py-1.5 font-medium border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all text-sm shadow-inner"
+                          className="w-full px-3 py-1.5 font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all text-sm"
                           value={item.ubicacion}
                           onChange={(e) => handleUbicacionChange(item.clave_sicar, e.target.value)}
                         />
@@ -444,7 +446,7 @@ export default function Bodega() {
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-xl" 
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-xl"
                           onClick={() => removeItem(item.clave_sicar)}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -454,13 +456,13 @@ export default function Bodega() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="6" className="py-24 text-slate-500">
+                    <td colSpan="6" className="py-24 text-muted-foreground">
                       <div className="flex flex-col items-center justify-center">
-                        <div className="w-16 h-16 rounded-2xl bg-slate-800/50 flex items-center justify-center mb-4 border border-slate-700/50">
-                          <Box className="w-8 h-8 text-slate-600" />
+                        <div className="w-16 h-16 rounded-xl bg-secondary flex items-center justify-center mb-4 border border-border">
+                          <Box className="w-8 h-8 text-muted-foreground" />
                         </div>
-                        <p className="text-lg font-black text-slate-300 tracking-tight">No hay productos capturados</p>
-                        <p className="text-[10px] uppercase tracking-widest font-bold mt-2">Comience a escanear para agregar productos a la lista</p>
+                        <p className="text-lg font-semibold text-foreground tracking-tight">No hay productos capturados</p>
+                        <p className="text-xs font-medium mt-2">Comience a escanear para agregar productos a la lista</p>
                       </div>
                     </td>
                   </tr>
@@ -478,7 +480,7 @@ export default function Bodega() {
               onClick={() => handleExportBajarExcel(salidaItems)} 
               disabled={salidaItems.length === 0}
               variant="outline"
-              className="gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/20 transition-all font-bold active:scale-95 px-4"
+              className="gap-2 bg-success/10 hover:bg-success/20 text-success border-success/20 transition-all font-medium px-4"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Solo Generar Excel
@@ -502,40 +504,40 @@ export default function Bodega() {
                  }
               }} 
               disabled={salidaItems.length === 0 || isBajarSaving}
-              className="gap-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl shadow-lg shadow-rose-500/20 transition-all font-bold active:scale-95 px-6"
+              className="gap-2 bg-destructive/10 hover:bg-destructive/10 text-foreground rounded-xl transition-all font-medium px-6"
             >
               <Save className="w-4 h-4" />
               {isBajarSaving ? 'Procesando...' : 'Confirmar Salida y Generar Excel'}
             </Button>
           </div>
 
-          <Card className="glass-panel border-dashed border-2 border-slate-700/50 bg-slate-900/20">
+          <Card className="management-scanner">
         <CardContent className="p-6">
-          <form onSubmit={handleSalidaScan} className="flex gap-4">
-            <div className="relative flex-1">
+          <form onSubmit={handleSalidaScan} className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
               <input
                 ref={salidaInputRef}
                 autoFocus
                 type="text"
-                className="w-full pl-12 pr-4 py-4 text-lg font-mono border border-slate-800 bg-slate-950/50 text-slate-200 placeholder-slate-600 rounded-xl focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all shadow-inner"
+                className="w-full pl-12 pr-4 py-4 text-lg font-mono border border-border bg-background text-foreground placeholder:text-muted-foreground rounded-xl focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
                 placeholder="Escanee código de barras para BAJAR de bodega..."
                 value={scanSalidaInput}
                 onChange={(e) => setScanSalidaInput(e.target.value)}
               />
-              <Barcode className="absolute left-4 top-4 w-6 h-6 text-slate-500" />
+              <Barcode className="absolute left-4 top-4 w-6 h-6 text-muted-foreground" />
             </div>
-            <Button type="submit" size="lg" className="h-[60px] px-8 rounded-xl font-black tracking-wide bg-rose-500/10 text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 transition-colors">
+            <Button type="submit" size="lg" className="h-[60px] px-8 rounded-xl font-semibold tracking-wide bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive/20 transition-colors">
               Bajar Producto
             </Button>
           </form>
         </CardContent>
       </Card>
 
-      <Card className="glass-panel overflow-hidden">
+      <Card className="border border-border bg-card overflow-hidden">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-900/50 border-b border-slate-800/60 text-slate-500 uppercase tracking-widest text-[10px] font-black">
+              <thead className="bg-card border-b border-border text-muted-foreground text-xs font-semibold">
                 <tr>
                   <th className="px-6 py-4">Clave SICAR</th>
                   <th className="px-6 py-4">Descripción</th>
@@ -545,19 +547,19 @@ export default function Bodega() {
                   <th className="px-6 py-4 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-border">
                 {salidaItems.length > 0 ? (
                   salidaItems.map((item) => (
-                    <tr key={item.clave_sicar} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="px-6 py-4 font-black text-slate-200">{item.clave_sicar}</td>
-                      <td className="px-6 py-4 font-medium text-slate-400">{item.descripcion || 'N/A'}</td>
-                      <td className="px-6 py-4 text-center font-bold text-slate-500">{item.existencia}</td>
+                    <tr key={item.clave_sicar} className="hover:bg-accent transition-colors">
+                      <td className="px-6 py-4 font-semibold text-foreground">{item.clave_sicar}</td>
+                      <td className="px-6 py-4 font-medium text-muted-foreground">{item.descripcion || 'N/A'}</td>
+                      <td className="px-6 py-4 text-center font-medium text-muted-foreground">{item.existencia}</td>
                       <td className="px-6 py-4 text-center">
                         <input
                           type="number"
                           min="1"
                           max={item.existencia}
-                          className="w-24 px-2 py-1.5 text-center font-bold border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all shadow-inner"
+                          className="w-24 px-2 py-1.5 text-center font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
                           value={item.cantidad_bajar}
                           onChange={(e) => {
                             const val = e.target.value
@@ -569,7 +571,7 @@ export default function Bodega() {
                          <input
                           type="text"
                           placeholder="Ej. Traspaso..."
-                          className="w-full px-3 py-1.5 font-medium border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all text-sm shadow-inner"
+                          className="w-full px-3 py-1.5 font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all text-sm"
                           value={item.notas}
                           onChange={(e) => {
                             const val = e.target.value
@@ -581,7 +583,7 @@ export default function Bodega() {
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-xl" 
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-xl"
                           onClick={() => setSalidaItems(prev => prev.filter(i => i.clave_sicar !== item.clave_sicar))}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -591,13 +593,13 @@ export default function Bodega() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="6" className="py-24 text-slate-500">
+                    <td colSpan="6" className="py-24 text-muted-foreground">
                       <div className="flex flex-col items-center justify-center">
-                        <div className="w-16 h-16 rounded-2xl bg-slate-800/50 flex items-center justify-center mb-4 border border-slate-700/50">
-                          <Box className="w-8 h-8 text-rose-900/50" />
+                        <div className="w-16 h-16 rounded-xl bg-secondary flex items-center justify-center mb-4 border border-border">
+                          <Box className="w-8 h-8 text-destructive" />
                         </div>
-                        <p className="text-lg font-black text-slate-300 tracking-tight">No hay productos en la lista de salida</p>
-                        <p className="text-[10px] uppercase tracking-widest font-bold mt-2">Comience a escanear para bajarlos de bodega</p>
+                        <p className="text-lg font-semibold text-foreground tracking-tight">No hay productos en la lista de salida</p>
+                        <p className="text-xs font-medium mt-2">Comience a escanear para bajarlos de bodega</p>
                       </div>
                     </td>
                   </tr>
@@ -609,24 +611,24 @@ export default function Bodega() {
       </Card>
       </>
       ) : activeTab === 'inventario' ? (
-      <Card className="glass-panel overflow-hidden flex flex-col">
-        <div className="p-4 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-center">
+      <Card className="border border-border bg-card overflow-hidden flex flex-col">
+        <div className="p-4 border-b border-border bg-card flex justify-between items-center">
           <div className="relative w-full max-w-md">
             <input 
               type="text"
               placeholder="Buscar por descripción o código..."
-              className="w-full bg-slate-950/50 border border-slate-700 rounded-lg pl-10 pr-4 py-2 text-sm font-bold text-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              className="w-full bg-background border border-border rounded-lg pl-10 pr-4 py-2 text-sm font-medium text-foreground focus:outline-none focus:border-ring focus:ring-1 focus:ring-ring"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
             />
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
           </div>
           <div className="flex gap-4 items-center">
             {selectedItems.size > 0 && (
               <Button 
                 onClick={handleOpenBajarModal} 
                 variant="outline"
-                className="gap-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border-rose-500/20 transition-all font-bold text-xs h-9 px-3"
+                className="gap-2 bg-destructive/10 hover:bg-destructive/20 text-destructive border-destructive/20 transition-all font-medium text-xs h-9 px-3"
               >
                 <Box className="w-4 h-4" /> Bajar de Bodega ({selectedItems.size})
               </Button>
@@ -635,18 +637,18 @@ export default function Bodega() {
               onClick={handleExportExcelGlobal} 
               disabled={!inventarioGlobal || inventarioGlobal.length === 0}
               variant="outline"
-              className="gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/20 transition-all font-bold text-xs h-9 px-3"
+              className="gap-2 bg-success/10 hover:bg-success/20 text-success border-success/20 transition-all font-medium text-xs h-9 px-3"
             >
               <FileSpreadsheet className="w-4 h-4" /> {selectedItems.size > 0 ? `Exportar (${selectedItems.size})` : 'Exportar Todos'}
             </Button>
-            <span className="text-[10px] uppercase font-black tracking-widest text-slate-500 bg-slate-800 px-2 py-1 rounded border border-slate-700">
+            <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-1 rounded border border-border">
               {inventarioGlobal?.length || 0} Registros
             </span>
           </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-900/80 border-b border-slate-800/60 text-slate-500 uppercase tracking-widest text-[10px] font-black">
+            <thead className="bg-card border-b border-border text-muted-foreground text-xs font-semibold">
               <tr>
                 <th className="px-6 py-4 w-12">
                   <input type="checkbox" 
@@ -657,18 +659,18 @@ export default function Bodega() {
                 </th>
                 <th className="px-6 py-4">Clave SICAR</th>
                 <th className="px-6 py-4">Descripción</th>
-                <th className="px-6 py-4 text-center text-emerald-400 bg-emerald-500/5">Existencia Físico</th>
+                <th className="px-6 py-4 text-center text-success bg-success/5">Existencia Físico</th>
                 <th className="px-6 py-4">Ubicación</th>
                 <th className="px-6 py-4">Última Modificación</th>
                 <th className="px-6 py-4 text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border">
               {isLoadingInv ? (
                 <tr><td colSpan="6"><LoadingState label="Cargando inventario…" /></td></tr>
               ) : inventarioGlobal?.length > 0 ? (
                 inventarioGlobal.map((item) => (
-                  <tr key={item.clave_sicar} className="hover:bg-slate-800/30 transition-colors">
+                  <tr key={item.clave_sicar} className="hover:bg-accent transition-colors">
                     <td className="px-6 py-4">
                       <input type="checkbox" 
                         className="checkbox checkbox-sm checkbox-indigo"
@@ -676,16 +678,16 @@ export default function Bodega() {
                         onChange={() => toggleSelection(item)}
                       />
                     </td>
-                    <td className="px-6 py-4 font-black text-slate-200">{item.clave_sicar}</td>
-                    <td className="px-6 py-4 font-medium text-slate-400 text-xs">{item.descripcion || 'N/A'}</td>
-                    <td className="px-6 py-4 text-center font-black text-emerald-400 text-lg bg-emerald-500/5">{item.existencia}</td>
-                    <td className="px-6 py-4 font-medium text-slate-400 text-xs">{item.ubicacion}</td>
-                    <td className="px-6 py-4 font-medium text-slate-500 text-xs">{new Date(item.fecha_actualizacion).toLocaleString()}</td>
+                    <td className="px-6 py-4 font-semibold text-foreground">{item.clave_sicar}</td>
+                    <td className="px-6 py-4 font-medium text-muted-foreground text-xs">{item.descripcion || 'N/A'}</td>
+                    <td className="px-6 py-4 text-center font-semibold text-success text-lg bg-success/5">{item.existencia}</td>
+                    <td className="px-6 py-4 font-medium text-muted-foreground text-xs">{item.ubicacion}</td>
+                    <td className="px-6 py-4 font-medium text-muted-foreground text-xs">{new Date(item.fecha_actualizacion).toLocaleString()}</td>
                     <td className="px-6 py-4 text-right flex gap-2 justify-end">
                       <Button 
                         variant="ghost" size="icon" 
                         title="Ver Historial"
-                        className="text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 rounded-xl w-8 h-8"
+                        className="text-primary hover:text-primary hover:bg-primary/10 rounded-xl w-8 h-8"
                         onClick={(event) => {
                           dialogReturnFocusRef.current = event.currentTarget
                           setHistorialProducto(item)
@@ -696,7 +698,7 @@ export default function Bodega() {
                       <Button 
                         variant="ghost" size="icon" 
                         title="Eliminar Registro"
-                        className="text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-xl w-8 h-8"
+                        className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-xl w-8 h-8"
                         onClick={() => {
                            if (window.confirm('¿Está seguro de eliminar este producto del inventario de bodega?')) {
                              handleDeleteBodega(item.clave_sicar)
@@ -722,27 +724,27 @@ export default function Bodega() {
       {/* MODAL HISTORIAL */}
       <Dialog open={Boolean(historialProducto)} onOpenChange={(open) => { if (!open) setHistorialProducto(null) }}>
         <DialogContent
-          className="max-h-[80dvh] max-w-3xl overflow-hidden border-slate-800 bg-slate-950 p-0"
+          className="max-h-[80dvh] max-w-3xl overflow-hidden border-border bg-background p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-card flex justify-between items-start">
               <DialogHeader>
-                <DialogTitle className="font-black text-xl text-slate-100 flex items-center gap-3">
-                  <Clock className="w-5 h-5 text-indigo-400" /> Historial de Movimientos
+                <DialogTitle className="font-semibold text-xl text-foreground flex items-center gap-3">
+                  <Clock className="w-5 h-5 text-primary" /> Historial de Movimientos
                 </DialogTitle>
-                <DialogDescription className="text-sm font-bold text-slate-400 mt-1">{historialProducto?.clave_sicar} - {historialProducto?.descripcion}</DialogDescription>
+                <DialogDescription className="text-sm font-medium text-muted-foreground mt-1">{historialProducto?.clave_sicar} - {historialProducto?.descripcion}</DialogDescription>
               </DialogHeader>
-              <button type="button" aria-label="Cerrar historial de movimientos" onClick={() => setHistorialProducto(null)} className="text-slate-500 hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" aria-label="Cerrar historial de movimientos" onClick={() => setHistorialProducto(null)} className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-0 overflow-y-auto custom-scrollbar flex-1">
               <table className="w-full text-left border-collapse">
-                <thead className="bg-slate-800/50 text-slate-400 text-[10px] uppercase font-extrabold tracking-wider sticky top-0">
+                <thead className="bg-secondary text-muted-foreground text-xs font-semibold sticky top-0">
                   <tr>
                     <th className="p-4 pl-6">Fecha</th>
                     <th className="p-4">Tipo</th>
@@ -751,27 +753,27 @@ export default function Bodega() {
                     <th className="p-4 pr-6">Notas</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60 text-sm">
+                <tbody className="divide-y divide-border text-sm">
                   {isLoadingHistorial ? (
                     <tr><td colSpan="5"><LoadingState compact label="Cargando historial…" className="py-10" /></td></tr>
                   ) : historialData?.length > 0 ? (
                     historialData.map((m) => (
-                      <tr key={m.id} className="hover:bg-slate-800/30">
-                        <td className="p-4 pl-6 text-xs text-slate-400 font-mono">{new Date(m.fecha).toLocaleString()}</td>
-                        <td className={`p-4 text-xs font-bold ${m.tipo === 'ENTRADA' ? 'text-emerald-400' : (m.tipo === 'SALIDA' ? 'text-red-400' : 'text-slate-400')}`}>{m.tipo}</td>
-                        <td className="p-4 text-right font-black text-slate-200">{m.cantidad}</td>
-                        <td className="p-4 text-xs font-bold text-indigo-300">{m.usuario || 'Sistema'}</td>
-                        <td className="p-4 pr-6 text-xs text-slate-500">{m.notas || ''}</td>
+                      <tr key={m.id} className="hover:bg-accent">
+                        <td className="p-4 pl-6 text-xs text-muted-foreground font-mono">{new Date(m.fecha).toLocaleString()}</td>
+                        <td className={`p-4 text-xs font-medium ${m.tipo === 'ENTRADA' ? 'text-success' : (m.tipo === 'SALIDA' ? 'text-destructive' : 'text-muted-foreground')}`}>{m.tipo}</td>
+                        <td className="p-4 text-right font-semibold text-foreground">{m.cantidad}</td>
+                        <td className="p-4 text-xs font-medium text-primary">{m.usuario || 'Sistema'}</td>
+                        <td className="p-4 pr-6 text-xs text-muted-foreground">{m.notas || ''}</td>
                       </tr>
                     ))
                   ) : (
-                    <tr><td colSpan="5" className="text-center py-10 text-slate-500 font-bold text-xs uppercase">No hay movimientos</td></tr>
+                    <tr><td colSpan="5" className="text-center py-10 text-muted-foreground font-medium text-xs">No hay movimientos</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
-            <DialogFooter className="p-4 bg-slate-900/50 border-t border-slate-800/60">
-              <Button onClick={() => setHistorialProducto(null)} variant="outline" className="border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700">Cerrar</Button>
+            <DialogFooter className="p-4 bg-card border-t border-border">
+              <Button onClick={() => setHistorialProducto(null)} variant="outline" className="border-border bg-secondary text-foreground hover:bg-accent">Cerrar</Button>
             </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -779,28 +781,28 @@ export default function Bodega() {
       {/* MODAL BAJAR INVENTARIO */}
       <Dialog open={showBajarModal} onOpenChange={setShowBajarModal}>
         <DialogContent
-          className="max-h-[80dvh] max-w-4xl overflow-hidden border-slate-800 bg-slate-950 p-0"
+          className="max-h-[80dvh] max-w-4xl overflow-hidden border-border bg-background p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
           }}
           showCloseButton={false}
         >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-card flex justify-between items-start">
               <DialogHeader>
-                <DialogTitle className="font-black text-xl text-slate-100 flex items-center gap-3">
-                  <Box className="w-6 h-6 text-rose-400" /> Bajar Productos de Bodega
+                <DialogTitle className="font-semibold text-xl text-foreground flex items-center gap-3">
+                  <Box className="w-6 h-6 text-destructive" /> Bajar Productos de Bodega
                 </DialogTitle>
-                <DialogDescription className="text-sm font-bold text-slate-400 mt-1">Especifique la cantidad a restar del inventario físico</DialogDescription>
+                <DialogDescription className="text-sm font-medium text-muted-foreground mt-1">Especifique la cantidad a restar del inventario físico</DialogDescription>
               </DialogHeader>
-              <button type="button" aria-label="Cerrar baja de inventario" onClick={() => setShowBajarModal(false)} className="text-slate-500 hover:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" aria-label="Cerrar baja de inventario" onClick={() => setShowBajarModal(false)} className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="w-5 h-5" />
               </button>
             </div>
             
             <div className="p-0 overflow-y-auto custom-scrollbar flex-1">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-900/80 border-b border-slate-800/60 text-slate-500 uppercase tracking-widest text-[10px] font-black sticky top-0">
+                <thead className="bg-card border-b border-border text-muted-foreground text-xs font-semibold sticky top-0">
                   <tr>
                     <th className="px-6 py-4">Clave</th>
                     <th className="px-6 py-4">Descripción</th>
@@ -809,19 +811,19 @@ export default function Bodega() {
                     <th className="px-6 py-4">Notas (Opcional)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-border">
                   {bajarItems.map(item => (
-                    <tr key={item.clave_sicar} className="hover:bg-slate-800/30">
-                      <td className="px-6 py-4 font-black text-slate-200">{item.clave_sicar}</td>
-                      <td className="px-6 py-4 font-medium text-slate-400 text-xs">{item.descripcion}</td>
-                      <td className="px-6 py-4 text-center font-bold text-slate-500">{item.existencia}</td>
+                    <tr key={item.clave_sicar} className="hover:bg-accent">
+                      <td className="px-6 py-4 font-semibold text-foreground">{item.clave_sicar}</td>
+                      <td className="px-6 py-4 font-medium text-muted-foreground text-xs">{item.descripcion}</td>
+                      <td className="px-6 py-4 text-center font-medium text-muted-foreground">{item.existencia}</td>
                       <td className="px-6 py-4 text-center">
                         <input
                           aria-label={`Cantidad a bajar de ${item.clave_sicar}`}
                           type="number"
                           min="1"
                           max={item.existencia}
-                          className="w-24 px-2 py-1.5 text-center font-bold border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all shadow-inner"
+                          className="w-24 px-2 py-1.5 text-center font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
                           value={item.cantidad_bajar}
                           onChange={(e) => updateBajarItem(item.clave_sicar, 'cantidad_bajar', e.target.value)}
                         />
@@ -831,7 +833,7 @@ export default function Bodega() {
                           aria-label={`Notas para ${item.clave_sicar}`}
                           type="text"
                           placeholder="Ej. Traspaso a tienda"
-                          className="w-full px-3 py-1.5 font-medium border border-slate-700 rounded-lg bg-slate-950/50 text-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all text-xs shadow-inner"
+                          className="w-full px-3 py-1.5 font-medium border border-border rounded-lg bg-background text-foreground focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all text-xs"
                           value={item.notas}
                           onChange={(e) => updateBajarItem(item.clave_sicar, 'notas', e.target.value)}
                         />
@@ -842,14 +844,14 @@ export default function Bodega() {
               </table>
             </div>
             
-            <DialogFooter className="p-4 bg-slate-900/50 border-t border-slate-800/60">
-              <Button onClick={() => setShowBajarModal(false)} variant="outline" className="border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 font-bold">
+            <DialogFooter className="p-4 bg-card border-t border-border">
+              <Button onClick={() => setShowBajarModal(false)} variant="outline" className="border-border bg-secondary text-foreground hover:bg-accent font-medium">
                 Cancelar
               </Button>
               <Button 
                 onClick={handleBajarSubmit} 
                 disabled={isBajarSaving}
-                className="bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                className="bg-destructive/10 hover:bg-destructive/10 text-foreground font-medium"
               >
                 {isBajarSaving ? 'Procesando...' : 'Confirmar y Generar Excel'}
               </Button>
@@ -862,7 +864,7 @@ export default function Bodega() {
         if (!open) setScannedItemPendingQuantity(null)
       }}>
         <DialogContent
-          className="max-w-sm overflow-hidden border-slate-800 bg-slate-950 p-0"
+          className="max-w-sm overflow-hidden border-border bg-background p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             dialogReturnFocusRef.current?.focus()
@@ -900,14 +902,14 @@ export default function Bodega() {
                setScannedItemPendingQuantity(null)
              }}
           >
-            <div className="p-6 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-start">
+            <div className="p-6 border-b border-border bg-card flex justify-between items-start">
               <DialogHeader>
-                <DialogTitle className="font-black text-xl text-slate-100">Cantidad a procesar</DialogTitle>
-                <DialogDescription className="text-xs font-bold text-slate-400 mt-1">{scannedItemPendingQuantity?.product.descripcion}</DialogDescription>
+                <DialogTitle className="font-semibold text-xl text-foreground">Cantidad a procesar</DialogTitle>
+                <DialogDescription className="text-xs font-medium text-muted-foreground mt-1">{scannedItemPendingQuantity?.product.descripcion}</DialogDescription>
               </DialogHeader>
                <button type="button" aria-label="Cerrar captura de cantidad" onClick={() => {
                   setScannedItemPendingQuantity(null)
-               }} className="text-slate-500 hover:text-slate-300">
+               }} className="text-muted-foreground hover:text-foreground">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -921,12 +923,12 @@ export default function Bodega() {
                 type="number"
                 min="1"
                 defaultValue={1}
-                className="w-full text-center text-4xl py-6 font-black border border-slate-700 rounded-xl bg-slate-900/50 text-indigo-400 focus:ring-4 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all shadow-inner"
+                className="w-full text-center text-4xl py-6 font-semibold border border-border rounded-xl bg-card text-primary focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all"
               />
             </div>
             
-            <div className="p-4 bg-slate-900/50 border-t border-slate-800/60 flex justify-end gap-3">
-              <Button type="submit" className="w-full h-12 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-lg">
+            <div className="p-4 bg-card border-t border-border flex justify-end gap-3">
+              <Button type="submit" className="w-full h-12 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-lg">
                 Confirmar (Enter)
               </Button>
             </div>

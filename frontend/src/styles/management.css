@@ -1,0 +1,173 @@
+.management-heading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.management-icon {
+  display: grid;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-top: .125rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid hsl(var(--primary) / .2);
+  border-radius: 1rem;
+  background: hsl(var(--primary) / .08);
+  color: hsl(var(--primary));
+  box-shadow: inset 0 1px 0 hsl(var(--surface) / .7);
+}
+.management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .625rem;
+}
+.management-scanner {
+  border-color: hsl(var(--primary) / .22);
+  background: linear-gradient(125deg, hsl(var(--primary) / .055), hsl(var(--surface)) 65%);
+}
+.management-mode-switch {
+  width: fit-content;
+  max-width: 100%;
+  padding: .375rem;
+  overflow-x: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 1rem;
+  background: hsl(var(--surface) / .9);
+  box-shadow: 0 3px 12px hsl(var(--foreground) / .035);
+}
+.management-mode-switch button {
+  min-height: 2.75rem;
+  white-space: nowrap;
+  outline-offset: 3px;
+}
+.management-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .625rem;
+  padding: .875rem 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .875rem;
+  background: hsl(var(--surface) / .7);
+  font-size: .8125rem;
+  color: hsl(var(--muted-foreground));
+}
+.client-directory-avatar {
+  display: grid;
+  width: 2.375rem;
+  height: 2.375rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid hsl(var(--primary) / .12);
+  border-radius: .75rem;
+  background: hsl(var(--primary) / .065);
+  color: hsl(var(--primary));
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.client-profile-header {
+  background: linear-gradient(110deg, hsl(var(--primary) / .07), transparent 80%);
+}
+.sale-capture {
+  position: relative;
+  overflow: hidden;
+  padding: 1.25rem;
+  border: 1px solid hsl(var(--primary) / .25);
+  border-radius: 1.125rem;
+  background: linear-gradient(135deg, hsl(var(--primary) / .05), hsl(var(--surface)) 55%);
+  box-shadow: 0 8px 26px hsl(var(--foreground) / .035);
+}
+.sale-capture-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px dashed hsl(var(--primary) / .28);
+}
+.sale-capture-mark {
+  display: grid;
+  width: 2.625rem;
+  height: 2.625rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: .75rem;
+  background: hsl(var(--primary) / .09);
+  color: hsl(var(--primary));
+}
+.client-start-guide {
+  align-self: start;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  border: 1px solid hsl(var(--primary) / .2);
+  background: linear-gradient(140deg, hsl(var(--primary) / .07), transparent 65%);
+}
+.client-start-guide ol {
+  display: grid;
+  gap: 1rem;
+  padding: 1.5rem 0 0;
+  margin: 1.5rem 0 0;
+  border-top: 1px dashed hsl(var(--primary) / .25);
+  list-style: none;
+}
+.client-start-guide li {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  text-align: left;
+  font-size: .875rem;
+}
+.client-start-guide li > span:first-child {
+  display: grid;
+  width: 1.875rem;
+  height: 1.875rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: .625rem;
+  background: hsl(var(--primary) / .08);
+  color: hsl(var(--primary));
+  font-family: var(--font-data);
+  font-weight: 600;
+}
+.client-ranking-row {
+  box-shadow: 0 2px 8px hsl(var(--foreground) / .025);
+  transition: border-color .16s ease, background-color .16s ease;
+}
+.client-ranking-row[aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 hsl(var(--primary));
+}
+.client-rank-spend {
+  display: block;
+  width: 5rem;
+  height: .25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: hsl(var(--primary) / .1);
+}
+.client-rank-spend > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--primary) / .65);
+}
+.client-summary > div {
+  padding: .875rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .875rem;
+  background: hsl(var(--surface) / .65);
+}
+html[data-high-contrast="true"] .sale-capture,
+html[data-high-contrast="true"] .management-scanner,
+html[data-high-contrast="true"] .client-start-guide,
+html[data-high-contrast="true"] .client-profile-header {
+  background: hsl(var(--surface));
+}
+@media (max-width: 639px) {
+  .management-heading { gap: .75rem; }
+  .management-icon { width: 2.75rem; height: 2.75rem; border-radius: .875rem; }
+  .management-actions { width: 100%; }
+  .management-actions > button { flex: 1 1 auto; }
+  .client-directory-avatar { width: 2rem; height: 2rem; }
+}

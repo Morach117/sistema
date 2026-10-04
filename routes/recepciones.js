@@ -549,7 +549,7 @@ async function saveParsedReception(connection, parsed, actorId) {
                 });
             } else {
                 await connection.execute(
-                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, aplica_descuento) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, 0)`,
+                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, costo_incluye_iva, aplica_descuento) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, 1, 0)`,
                     [idRem, item.codigo_proveedor, item.descripcion_original, item.cantidad, item.costo_unitario, item.existencia_lapiz]
                 );
             }

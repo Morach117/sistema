@@ -7,13 +7,36 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* La página conserva su scroll; solo un historial largo tiene desplazamiento propio. */
+/* Las listas largas se desplazan dentro del módulo sin alargar la página. */
+.client-directory-list {
+  max-block-size: min(34rem, 52vh);
+  max-block-size: min(34rem, 52dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.client-purchase-history {
+  max-block-size: min(22rem, 42vh);
+  max-block-size: min(22rem, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 0.5rem;
+}
+
+@media (max-width: 1023px) {
+  .client-directory-list {
+    max-block-size: 42vh;
+    max-block-size: 42dvh;
+  }
+}
+
+/* Reserva espacio para búsqueda y paginación en el mostrador de escritorio. */
 @media (min-width: 1024px) {
-  .client-purchase-history {
-    max-block-size: min(22rem, 42dvh);
-    overflow-y: auto;
-    overscroll-behavior-y: auto;
-    padding-inline-end: 0.5rem;
+  .client-directory-list {
+    max-block-size: min(30rem, max(12rem, calc(100vh - 32rem)));
+    max-block-size: min(30rem, max(12rem, calc(100dvh - 32rem)));
   }
 }
 
@@ -39,6 +62,12 @@ html[data-high-contrast='true'] {
   --popover-foreground: var(--text-primary);
   --primary: 52 100% 62%;
   --primary-foreground: 0 0% 0%;
+  --success: 150 100% 78%;
+  --warning: 52 100% 62%;
+  --danger: 0 100% 85%;
+  --info: 200 100% 80%;
+  --tide: 200 100% 80%;
+  --destructive-foreground: 0 0% 0%;
   --secondary: 0 0% 14%;
   --secondary-foreground: 0 0% 100%;
   --muted: 0 0% 14%;
@@ -49,9 +78,42 @@ html[data-high-contrast='true'] {
   --ring: var(--focus);
 }
 
+html[data-high-contrast='true'],
+html[data-reduce-transparency='true'] {
+  --glass-surface: hsl(var(--surface));
+  --glass-blur: 0px;
+}
+
+html[data-high-contrast='true'] .app-shell,
+html[data-reduce-transparency='true'] .app-shell,
+html[data-high-contrast='true'] .login-workspace,
+html[data-reduce-transparency='true'] .login-workspace {
+  background-image: none;
+}
+
+html[data-high-contrast='true'] .glass-panel,
+html[data-high-contrast='true'] .workspace-hero,
+html[data-high-contrast='true'] .workspace-dialog,
+html[data-high-contrast='true'] .workspace-dialog-overlay,
+html[data-reduce-transparency='true'] .glass-panel,
+html[data-reduce-transparency='true'] .workspace-hero,
+html[data-reduce-transparency='true'] .workspace-dialog,
+html[data-reduce-transparency='true'] .workspace-dialog-overlay {
+  backdrop-filter: none;
+}
+
 html[data-high-contrast='true'] :focus-visible {
   outline: 3px solid hsl(var(--focus));
   outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 html[data-reduce-motion='true'] *,

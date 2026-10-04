@@ -217,6 +217,7 @@ describe('Recepciones presentation and cost review', () => {
     expect(screen.getByRole('group', { name: /producto y SICAR de Cuaderno caja/i })).toBeVisible()
     expect(screen.getByRole('group', { name: /físico y caja de Cuaderno caja/i })).toBeVisible()
     const prices = screen.getByRole('group', { name: /decisión y precios de Cuaderno caja/i })
+    fireEvent.click(within(prices).getByText('Ver precios de referencia'))
     expect(within(prices).getByText(/precio compra/i)).toBeVisible()
     expect(within(prices).getByText(/sugerido 20%/i)).toBeVisible()
     expect(within(prices).getByText(/sugerido 30%/i)).toBeVisible()
@@ -279,7 +280,7 @@ describe('Recepciones presentation and cost review', () => {
     expect(window.innerWidth).toBe(1366)
     expect(captureGrid).toHaveAttribute('data-capture-layout', 'matrix')
     expect(captureGrid).toHaveStyle({ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' })
-    expect(within(captureGrid).getAllByRole('group')).toHaveLength(4)
+    expect(captureGrid.querySelectorAll(':scope > section[role="group"]')).toHaveLength(4)
   })
 
   it('keeps an earlier failed field save visible after another field saves successfully', async () => {
@@ -295,7 +296,7 @@ describe('Recepciones presentation and cost review', () => {
     fireEvent.change(physical, { target: { value: '9' } })
     fireEvent.blur(physical)
 
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/no se pudieron guardar los cambios/i))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Estado de guardado' })).toHaveTextContent(/no se pudieron guardar los cambios/i))
   })
 
   it('keeps invoice notes available behind their own accessible disclosure', async () => {
@@ -364,10 +365,12 @@ describe('Recepciones presentation and cost review', () => {
     await openReception()
 
     expect(screen.getByText(/paola aplica 5% a todos los artículos/i)).toBeVisible()
-    fireEvent.change(screen.getByLabelText(/^prov$/i), { target: { value: 'custom' } })
-    expect(screen.getByText(/no aplica con proveedor manual/i)).toBeVisible()
-    fireEvent.change(screen.getByLabelText(/^prov$/i), { target: { value: 'paola' } })
+    fireEvent.change(screen.getByLabelText(/^proveedor$/i), { target: { value: 'custom' } })
+    expect(screen.getByText(/5% de descuento · Sin IVA/i)).toBeVisible()
+    await waitFor(() => expect(screen.getByLabelText(/^proveedor$/i)).toBeEnabled())
+    fireEvent.change(screen.getByLabelText(/^proveedor$/i), { target: { value: 'paola' } })
     expect(screen.getByText(/paola aplica 5% a todos los artículos/i)).toBeVisible()
+    await waitFor(() => expect(screen.getByLabelText(/^proveedor$/i)).toBeEnabled())
   })
 
   it('keeps a long validation list compact until the user expands it', async () => {

@@ -95,8 +95,8 @@ describe('Recepciones dialogs', () => {
     const input = screen.getByLabelText(/SICAR de artículo ABACO/i)
     fireEvent.change(input, { target: { value: '  7502269634659\n' } })
 
-    expect(screen.getByRole('status')).toHaveTextContent(/guardando/i)
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/guardado/i))
+    expect(screen.getByRole('status', { name: 'Estado de guardado' })).toHaveTextContent(/guardando/i)
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Estado de guardado' })).toHaveTextContent(/guardado/i))
     expect(screen.getByRole('heading', { name: /Orden #REM-7/i })).toBeVisible()
     expect(await screen.findByText(/SICAR confirmado/i)).toHaveTextContent(/ABACO PLAST CH BOLSA JOCAR/i)
     const catalogRequest = api.get.mock.calls.find(([url]) => url === '/api/recepciones/catalogo-exacto')

@@ -1,3 +1,4 @@
+import ManagementHeader from '@/components/management/ManagementHeader'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from '@/lib/api'
@@ -70,7 +71,7 @@ export default function AdminTraspasos() {
       text: "Se registrarán las cantidades físicas validadas.",
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonColor: '#10b981',
+      confirmButtonColor: 'hsl(var(--primary))',
       confirmButtonText: 'Sí, Completar'
     }).then((result) => {
       if (result.isConfirmed) {
@@ -92,60 +93,54 @@ export default function AdminTraspasos() {
   }
 
   return (
-    <div className="flex flex-col h-full gap-6 animate-in fade-in duration-500 pb-10 max-w-screen-2xl mx-auto w-full">
-      <div className="shrink-0">
-        <h1 className="text-3xl font-black text-slate-100 tracking-tight flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/20">
-            <ArrowRightLeft className="w-6 h-6" />
-          </div>
-          Auditoría de Traspasos
-        </h1>
-        <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold mt-2 ml-1">Recepción y Validación Física de Mercancía</p>
-      </div>
+    <div className="page-workspace flex flex-col min-h-full gap-6 pb-10 w-full">
+      <ManagementHeader icon={ArrowRightLeft} eyebrow="Mercancía · Validación" title="Auditoría de Traspasos" description="Elige una orden y compara las cantidades recibidas antes de autorizarla." />
 
       <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
         
         {/* Lado Izquierdo: Lista de traspasos */}
-        <div className="w-full lg:w-1/3 flex flex-col gap-4">
-          <Card className="glass-panel border-slate-800/60 bg-slate-900/40 flex-1 flex flex-col min-h-0">
-             <div className="px-5 py-4 border-b border-slate-800/60 bg-slate-950/30 shrink-0 flex justify-between items-center">
-                <span className="font-black text-slate-200 text-sm">Órdenes Activas</span>
-                <span className="text-[10px] bg-slate-800 text-slate-400 font-bold px-2 py-0.5 rounded border border-slate-700">{traspasos?.length || 0}</span>
+        <div className="flex w-full flex-col gap-4 lg:w-72 lg:shrink-0">
+          <Card className="border border-border bg-card flex-1 flex flex-col min-h-0">
+             <div className="px-5 py-4 border-b border-border bg-background shrink-0 flex justify-between items-center">
+                <span className="font-semibold text-foreground text-sm">Órdenes Activas</span>
+                <span className="text-xs bg-secondary text-muted-foreground font-medium px-2 py-0.5 rounded border border-border">{traspasos?.length || 0}</span>
              </div>
              <div className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2">
                 {loadingList ? (
-                   [...Array(4)].map((_, i) => <div key={i} className="h-20 bg-slate-800/50 animate-pulse rounded-xl"></div>)
+                   [...Array(4)].map((_, i) => <div key={i} className="h-20 bg-secondary rounded-xl"></div>)
                 ) : traspasos?.length === 0 ? (
-                   <div className="text-center py-10 text-slate-500 text-sm font-bold">No hay traspasos registrados.</div>
+                   <div className="text-center py-10 text-muted-foreground text-sm font-medium">No hay traspasos registrados.</div>
                 ) : (
                    traspasos?.map(t => (
-                     <div 
+                     <button
+                        type="button"
                         key={t.id} 
+                        aria-pressed={selectedId === t.id}
                         onClick={() => setSelectedId(t.id)}
-                        className={`p-4 rounded-xl border cursor-pointer transition-all ${
+                        className={`w-full rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           selectedId === t.id 
-                            ? 'bg-blue-600/10 border-blue-500 shadow-sm shadow-blue-500/10 scale-[1.02]' 
-                            : 'bg-slate-950/50 border-slate-800/80 hover:bg-slate-800/50'
+                            ? 'bg-primary/10 border-primary/30   '
+                            : 'bg-background border-border hover:bg-accent'
                         }`}
                      >
                         <div className="flex justify-between items-start mb-2">
-                          <span className="font-black text-slate-200 text-lg leading-none">#{t.id}</span>
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest flex items-center gap-1 ${
-                            t.estado === 'COMPLETADO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                          <span className="font-semibold text-foreground text-lg leading-none">#{t.id}</span>
+                          <span className={`px-2 py-0.5 rounded text-xs font-semibold   flex items-center gap-1 ${
+                            t.estado === 'COMPLETADO' ? 'bg-success/10 text-success border border-success/20' : 'bg-warning/10 text-warning border border-warning/20'
                           }`}>
                             {t.estado === 'PENDIENTE' ? <Clock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                             {t.estado}
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-500 font-bold uppercase tracking-widest flex justify-between items-center mt-2">
+                        <div className="text-xs text-muted-foreground font-medium flex justify-between items-center mt-2">
                           <span>{new Date(t.fecha).toLocaleDateString()}</span>
-                          <span>👤 {t.origen || 'Sistema'}</span>
+                          <span>{t.origen || 'Sistema'}</span>
                         </div>
-                        <div className="mt-2 text-xs font-black text-slate-400 flex gap-3">
-                          <span>📦 {t.total_piezas} PZ</span>
-                          <span>#️⃣ {t.total_codigos} SKUs</span>
+                        <div className="mt-2 text-xs font-semibold text-muted-foreground flex gap-3">
+                          <span>{t.total_piezas} PZ</span>
+                          <span>{t.total_codigos} SKUs</span>
                         </div>
-                     </div>
+                     </button>
                    ))
                 )}
              </div>
@@ -153,35 +148,35 @@ export default function AdminTraspasos() {
         </div>
 
         {/* Lado Derecho: Detalles */}
-        <div className="w-full lg:w-2/3 flex flex-col">
-          <Card className="glass-panel border-slate-800/60 bg-slate-900/40 flex-1 flex flex-col min-h-0 relative overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Card className="workspace-panel flex-1 flex flex-col min-h-80 relative overflow-hidden">
             {!selectedId ? (
-               <div className="flex flex-col items-center justify-center h-full text-slate-600">
+               <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
                  <Search className="w-20 h-20 mb-6 opacity-30" />
-                 <p className="text-xl font-black tracking-tight text-slate-500">Selecciona un traspaso para validarlo</p>
+                 <p className="text-xl font-semibold tracking-tight text-muted-foreground">Selecciona un traspaso para validarlo</p>
                </div>
             ) : loadingDetails ? (
                <div className="flex flex-col items-center justify-center h-full">
-                 <Loader2 className="w-10 h-10 animate-spin text-blue-500" />
+                 <Loader2 className="w-10 h-10 animate-spin text-primary" />
                </div>
             ) : (
                <>
                  {/* Toolbar */}
-                 <div className="px-6 py-4 border-b border-slate-800/60 bg-slate-950/50 flex justify-between items-center shrink-0 backdrop-blur-md relative z-10">
+                 <div className="workspace-toolbar px-6 py-4 border-b border-border flex flex-wrap gap-3 justify-between items-center shrink-0 relative z-10">
                     <div>
-                      <h2 className="font-black text-xl text-slate-100">Orden de Recepción #{selectedTraspaso?.id}</h2>
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Verifique las cantidades recibidas físicamente</span>
+                      <h2 className="font-semibold text-xl text-foreground">Orden de Recepción #{selectedTraspaso?.id}</h2>
+                      <span className="text-xs font-medium text-muted-foreground">Verifique las cantidades recibidas físicamente</span>
                     </div>
                     
                     {selectedTraspaso?.estado === 'COMPLETADO' ? (
-                       <Button onClick={exportarLibroSicar} className="bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-lg shadow-emerald-500/20 gap-2">
+                       <Button onClick={exportarLibroSicar} className="bg-success/10 hover:bg-success/10 text-foreground font-semibold gap-2">
                          <FileSpreadsheet className="w-4 h-4" /> Descargar Excel SICAR
                        </Button>
                     ) : (
                        <Button 
                          onClick={handleCompletar} 
                          disabled={completarMutation.isPending}
-                         className="bg-blue-600 hover:bg-blue-500 text-white font-black shadow-lg shadow-blue-500/20 gap-2 active:scale-95"
+                         className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2"
                        >
                          {completarMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                          Completar y Autorizar
@@ -192,46 +187,46 @@ export default function AdminTraspasos() {
                  {/* Table */}
                  <div className="flex-1 overflow-x-auto p-2">
                     <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-950/80 sticky top-0 z-10 text-slate-500 text-[10px] uppercase font-black tracking-widest backdrop-blur-md">
+                      <thead className="bg-background sticky top-0 z-10 text-muted-foreground text-xs font-semibold">
                         <tr>
-                          <th className="p-4 border-b border-slate-800/60">Producto</th>
-                          <th className="p-4 border-b border-slate-800/60 text-center">Cant. Enviada</th>
-                          <th className="p-4 border-b border-slate-800/60 text-center bg-blue-500/5 text-blue-400">Cant. Recibida (Física)</th>
+                          <th className="p-4 border-b border-border">Producto</th>
+                          <th className="p-4 border-b border-border text-center">Cant. Enviada</th>
+                          <th className="p-4 border-b border-border text-center bg-primary/5 text-primary">Cant. Recibida (Física)</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/60">
+                      <tbody className="divide-y divide-border">
                          {detalles?.map(d => {
                            const isCompleted = selectedTraspaso?.estado === 'COMPLETADO'
                            const dif = (detallesFisicos[d.detalle_id] || 0) - d.cantidad
                            
                            return (
-                           <tr key={d.detalle_id} className={`hover:bg-slate-800/30 transition-colors ${isCompleted ? 'bg-emerald-900/5' : ''}`}>
+                           <tr key={d.detalle_id} className={`hover:bg-accent transition-colors ${isCompleted ? 'bg-success/5' : ''}`}>
                              <td className="p-4 align-middle">
-                               <div className="font-black text-slate-200 text-sm leading-snug mb-1">{d.descripcion}</div>
-                               <span className="bg-slate-950 text-slate-400 border border-slate-700/50 px-2 py-0.5 rounded text-[10px] font-mono font-bold">
+                               <div className="font-semibold text-foreground text-sm leading-snug mb-1">{d.descripcion}</div>
+                               <span className="bg-background text-muted-foreground border border-border px-2 py-0.5 rounded text-xs font-mono font-medium">
                                  SICAR: {d.clave_sicar}
                                </span>
                              </td>
                              <td className="p-4 align-middle text-center">
-                               <span className="font-mono text-lg font-bold text-slate-400">{d.cantidad}</span>
+                               <span className="font-mono text-lg font-medium text-muted-foreground">{d.cantidad}</span>
                              </td>
-                             <td className="p-4 align-middle bg-blue-500/5 w-48">
+                             <td className="p-4 align-middle bg-primary/5 w-48">
                                {isCompleted ? (
                                   <div className="flex flex-col items-center">
-                                    <span className="font-mono text-2xl font-black text-emerald-400 drop-shadow-md">{d.cantidad}</span>
-                                    <span className="text-[8px] text-emerald-500 font-bold uppercase tracking-widest mt-1">Autorizado</span>
+                                    <span className="font-mono text-2xl font-semibold text-success">{d.cantidad}</span>
+                                    <span className="text-xs text-success font-medium mt-1">Autorizado</span>
                                   </div>
                                ) : (
                                   <div className="flex flex-col items-center gap-1">
                                     <input 
                                       type="number"
-                                      className="w-24 h-12 text-center text-xl font-black text-blue-400 bg-slate-950/50 border-2 border-blue-500/30 rounded-xl focus:border-blue-400 focus:ring-4 focus:ring-blue-500/20 outline-none transition-all shadow-inner"
+                                      className="w-24 h-12 text-center text-xl font-semibold text-primary bg-background border border-primary/30 rounded-xl focus:border-ring focus:ring-2 focus:ring-ring outline-none transition-all"
                                       value={detallesFisicos[d.detalle_id] ?? d.cantidad}
                                       onChange={(e) => setDetallesFisicos({...detallesFisicos, [d.detalle_id]: parseFloat(e.target.value) || 0})}
                                       onFocus={e => e.target.select()}
                                     />
                                     {dif !== 0 && (
-                                      <span className={`text-[9px] font-black uppercase tracking-widest ${dif > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                      <span className={`text-xs font-semibold   ${dif > 0 ? 'text-success' : 'text-destructive'}`}>
                                         {dif > 0 ? `+${dif} Sobrante` : `${dif} Faltante`}
                                       </span>
                                     )}

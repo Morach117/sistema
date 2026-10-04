@@ -265,7 +265,7 @@ describe('Recepciones pending saves', () => {
     })
 
     fireEvent.click(await screen.findByRole('button', { name: /REM-3/i }))
-    fireEvent.change(await screen.findByLabelText('PROV'), { target: { value: 'tony' } })
+    fireEvent.change(await screen.findByLabelText('Proveedor'), { target: { value: 'tony' } })
 
     const finalizeButton = screen.getByRole('button', { name: /finalizar/i })
     await waitFor(() => expect(requestedUrls).toContain('/api/recepciones/asignar_proveedor'))

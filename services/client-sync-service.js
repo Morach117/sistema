@@ -146,6 +146,13 @@ function normalizeOperation(value) {
     throw new ClientSyncError('El tipo de operación de sincronización no es válido.');
   }
   const payload = objectValue(operation.payload, 'El contenido de la operación no es válido.');
+  if (
+    Object.hasOwn(payload, '_eliminado') &&
+    (payload._eliminado !== true || entidad !== 'cliente' ||
+      tipoOperacion !== 'desactivar' || payload.activo !== false)
+  ) {
+    throw new ClientSyncError('La marca de eliminación del cliente no es válida.');
+  }
   const version = boundedInteger(
     Number(operation.version),
     'La versión de la operación',
@@ -159,6 +166,7 @@ function normalizeOperation(value) {
   }
   const entityPayload = { ...payload };
   delete entityPayload._registro;
+  delete entityPayload._eliminado;
   const normalized = {
     id: uuid(operation.id, 'La operación'),
     cursorLocal: boundedInteger(Number(operation.cursorLocal || 0), 'El cursor local'),

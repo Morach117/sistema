@@ -30,6 +30,7 @@ import EmptyState from '@/components/ui/EmptyState'
 import LoadingState from '@/components/ui/LoadingState'
 import { buildReceptionSummary, displayNumber } from '@/features/recepciones/receptionCalculations'
 import { useReceptionEditor } from '@/features/recepciones/useReceptionEditor'
+import '@/styles/operations.css'
 
 const PAGE_SIZE = 25
 const STATES = ['', 'PENDIENTE', 'ENVIADO', 'REVISION', 'FINALIZADO']
@@ -63,8 +64,8 @@ function downloadResponse(response, fallbackName) {
 }
 
 function stateStyles(state) {
-  if (state === 'FINALIZADO') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-  if (state === 'REVISION') return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+  if (state === 'FINALIZADO') return 'border-success/30 bg-success/10 text-success dark:text-success'
+  if (state === 'REVISION') return 'border-warning/30 bg-warning/10 text-warning dark:text-warning'
   if (state === 'PENDIENTE') return 'border-primary/30 bg-primary/10 text-primary'
   return 'border-border bg-secondary text-secondary-foreground'
 }
@@ -72,8 +73,8 @@ function stateStyles(state) {
 function SummaryValue({ label, value }) {
   return (
     <div className="rounded-xl border border-border bg-secondary/30 p-3">
-      <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="mt-1 text-lg font-black">{value}</p>
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+      <p className="mt-1 text-lg font-semibold">{value}</p>
     </div>
   )
 }
@@ -178,24 +179,24 @@ function HistoryDetail({ detail, detailId, onClose }) {
 
   return (
     <section aria-label={`Detalle de ${folio}`} className="space-y-4">
-      <Card className="border-border bg-card/90 p-4 shadow-sm">
+      <Card className="border-border bg-card p-4">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <button type="button" onClick={onClose} className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-black text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={onClose} className="mb-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Volver al listado
             </button>
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-2xl font-black tracking-tight">{folio}</h2>
-              <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${stateStyles(detail.estado)}`}>{detail.estado}</span>
-              <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${editable ? 'border-primary/30 bg-primary/10 text-primary' : 'border-border bg-secondary text-muted-foreground'}`}>
+              <h2 className="text-2xl font-semibold tracking-tight">{folio}</h2>
+              <span className={`rounded-full border px-3 py-1 text-xs font-semibold   ${stateStyles(detail.estado)}`}>{detail.estado}</span>
+              <span className={`rounded-full border px-3 py-1 text-xs font-semibold   ${editable ? 'border-primary/30 bg-primary/10 text-primary' : 'border-border bg-secondary text-muted-foreground'}`}>
                 {editable ? 'Edición administrativa' : 'Solo lectura'}
               </span>
             </div>
-            <p className="mt-2 text-xs font-bold text-muted-foreground">{formatDate(detail.remision?.fecha_carga, true)}</p>
+            <p className="mt-2 text-xs font-medium text-muted-foreground">{formatDate(detail.remision?.fecha_carga, true)}</p>
           </div>
 
           <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs font-black text-muted-foreground">
+            <label className="text-xs font-semibold text-muted-foreground">
               Proveedor
               <input
                 value={provider}
@@ -209,18 +210,18 @@ function HistoryDetail({ detail, detailId, onClose }) {
             </label>
             {exportable && (
               <>
-                <label className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-bold">
+                <label className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-medium">
                   <input type="checkbox" checked={includePhysical} onChange={(event) => setIncludePhysical(event.target.checked)} className="h-4 w-4 accent-primary" />
                   Incluir conteo físico
                 </label>
-                <Button type="button" variant="outline" className="min-h-11 gap-2 font-black" disabled={editor.hasPending} onClick={exportExcel}>
+                <Button type="button" variant="outline" className="min-h-11 gap-2 font-semibold" disabled={editor.hasPending} onClick={exportExcel}>
                   <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Exportar Excel
                 </Button>
               </>
             )}
           </div>
         </div>
-        {editor.hasPending && <p role="status" className="mt-3 flex items-center gap-2 text-xs font-bold text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Guardando cambios…</p>}
+        {editor.hasPending && <p role="status" className="mt-3 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Guardando cambios…</p>}
       </Card>
 
       <section aria-label="Resumen del detalle" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -232,23 +233,23 @@ function HistoryDetail({ detail, detailId, onClose }) {
         <SummaryValue label="Errores" value={summary.errores} />
       </section>
 
-      <Card className="overflow-hidden border-border bg-card/90 shadow-sm">
+      <Card className="overflow-hidden border-border bg-card">
         <div className="border-b border-border p-4">
-          <h3 className="flex items-center gap-2 font-black"><PackageSearch aria-hidden="true" className="h-5 w-5 text-primary" /> Artículos</h3>
+          <h3 className="flex items-center gap-2 font-semibold"><PackageSearch aria-hidden="true" className="h-5 w-5 text-primary" /> Artículos</h3>
         </div>
         <div className="divide-y divide-border">
           {items.map((item) => (
             <article key={item.id} className="grid gap-4 p-4 lg:grid-cols-[minmax(12rem,1.5fr)_8rem_10rem_10rem] lg:items-end">
               <div className="min-w-0">
-                <h4 className="truncate font-black">{item.desc}</h4>
-                <p className="mt-1 font-mono text-xs font-bold text-muted-foreground">{item.cod_prov} · {item.clave_final || item.clave_sicar || 'SIN SICAR'}</p>
-                <p className="mt-2 text-xs font-bold text-muted-foreground">
+                <h4 className="truncate font-semibold">{item.desc}</h4>
+                <p className="mt-1 font-mono text-xs font-medium text-muted-foreground">{item.cod_prov} · {item.clave_final || item.clave_sicar || 'SIN SICAR'}</p>
+                <p className="mt-2 text-xs font-medium text-muted-foreground">
                   {Number(item.es_paquete) === 1 ? `${displayNumber(item.cantidad)} piezas ÷ ${displayNumber(item.piezas_por_paquete)} por caja` : `${displayNumber(item.cantidad)} piezas`}
                 </p>
-                <p className="mt-1 text-xs font-bold text-muted-foreground">Físico: {displayNumber(item.existencia_lapiz)} · {Number(item.es_paquete) === 1 ? `Caja: ${displayNumber(item.piezas_por_paquete)} piezas` : 'Pieza individual'}</p>
-                <p className="mt-1 text-xs font-bold text-muted-foreground">Descuento: {discountDecision(item, detail?.proveedor)} · Decisión: {receptionDecision(item)}</p>
+                <p className="mt-1 text-xs font-medium text-muted-foreground">Físico: {displayNumber(item.existencia_lapiz)} · {Number(item.es_paquete) === 1 ? `Caja: ${displayNumber(item.piezas_por_paquete)} piezas` : 'Pieza individual'}</p>
+                <p className="mt-1 text-xs font-medium text-muted-foreground">Descuento: {discountDecision(item, detail?.proveedor)} · Decisión: {receptionDecision(item)}</p>
               </div>
-              <label className="text-xs font-black text-muted-foreground">
+              <label className="text-xs font-semibold text-muted-foreground">
                 Cantidad de {item.desc}
                 <input
                   type="number"
@@ -260,7 +261,7 @@ function HistoryDetail({ detail, detailId, onClose }) {
                   className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-center text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 />
               </label>
-              <label className="text-xs font-black text-muted-foreground">
+              <label className="text-xs font-semibold text-muted-foreground">
                 SICAR de {item.desc}
                 <input
                   value={item.clave_final}
@@ -268,10 +269,10 @@ function HistoryDetail({ detail, detailId, onClose }) {
                   onChange={(event) => editor.setDraftField(item.id, 'clave_final', event.target.value)}
                   onBlur={(event) => editor.saveField(item.id, 'clave_final', event.target.value)}
                   onKeyDown={(event) => saveOnEnter(event, item.id, 'clave_final')}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 font-mono text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 font-mono text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 />
               </label>
-              <label className="text-xs font-black text-muted-foreground">
+              <label className="text-xs font-semibold text-muted-foreground">
                 Costo de {item.desc}
                 <input
                   type="number"
@@ -290,21 +291,21 @@ function HistoryDetail({ detail, detailId, onClose }) {
       </Card>
 
       {editable && (
-        <Card className="border-border bg-card/90 p-4 shadow-sm">
-          <h3 className="flex items-center gap-2 font-black"><Save aria-hidden="true" className="h-5 w-5 text-primary" /> Nueva nota</h3>
+        <Card className="border-border bg-card p-4">
+          <h3 className="flex items-center gap-2 font-semibold"><Save aria-hidden="true" className="h-5 w-5 text-primary" /> Nueva nota</h3>
           <div className="mt-3 grid gap-3 md:grid-cols-[12rem_1fr_auto] md:items-end">
-            <label className="text-xs font-black text-muted-foreground">
+            <label className="text-xs font-semibold text-muted-foreground">
               Nota para
               <select value={noteTarget} onChange={(event) => setNoteTarget(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground">
                 <option value="factura">Factura completa</option>
                 {items.map((item) => <option key={item.id} value={item.id}>{item.desc}</option>)}
               </select>
             </label>
-            <label className="text-xs font-black text-muted-foreground">
+            <label className="text-xs font-semibold text-muted-foreground">
               Contenido
               <input value={noteText} onChange={(event) => setNoteText(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
             </label>
-            <Button type="button" className="min-h-11 font-black" disabled={!noteText.trim() || noteMutation.isPending || editor.hasPending} onClick={() => noteMutation.mutate()}>
+            <Button type="button" className="min-h-11 font-semibold" disabled={!noteText.trim() || noteMutation.isPending || editor.hasPending} onClick={() => noteMutation.mutate()}>
               Guardar nota
             </Button>
           </div>
@@ -312,32 +313,32 @@ function HistoryDetail({ detail, detailId, onClose }) {
       )}
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card className="border-border bg-card/90 p-4 shadow-sm">
-          <h3 className="flex items-center gap-2 font-black"><ClipboardList aria-hidden="true" className="h-5 w-5 text-primary" /> Notas</h3>
+        <Card className="border-border bg-card p-4">
+          <h3 className="flex items-center gap-2 font-semibold"><ClipboardList aria-hidden="true" className="h-5 w-5 text-primary" /> Notas</h3>
           {detail.notas?.length > 0 ? (
             <ul className="mt-3 space-y-2">
               {detail.notas.map((note) => (
-                <li key={note.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-sm font-bold">
+                <li key={note.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-sm font-medium">
                   <p>{note.nota}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{note.item_id ? `Artículo #${note.item_id}` : 'Factura'} · {note.usuario} · {formatDate(note.fecha, true)}</p>
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-3 text-sm font-bold text-muted-foreground">Sin notas registradas.</p>}
+          ) : <p className="mt-3 text-sm font-medium text-muted-foreground">Sin notas registradas.</p>}
         </Card>
 
-        <Card className="border-border bg-card/90 p-4 shadow-sm">
-          <h3 className="flex items-center gap-2 font-black"><ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" /> Bitácora</h3>
+        <Card className="border-border bg-card p-4">
+          <h3 className="flex items-center gap-2 font-semibold"><ShieldCheck aria-hidden="true" className="h-5 w-5 text-primary" /> Bitácora</h3>
           {detail.bitacora?.length > 0 ? (
             <ol className="mt-3 space-y-2">
               {detail.bitacora.map((event) => (
-                <li key={event.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-sm font-bold">
+                <li key={event.id} className="rounded-lg border border-border bg-secondary/30 p-3 text-sm font-medium">
                   <p>{event.campo}: <span className="font-mono">{event.valor_anterior ?? 'vacío'} → {event.valor_nuevo ?? 'vacío'}</span></p>
                   <p className="mt-1 text-xs text-muted-foreground">{event.usuario} · {formatDate(event.fecha, true)}</p>
                 </li>
               ))}
             </ol>
-          ) : <p className="mt-3 text-sm font-bold text-muted-foreground">Sin movimientos registrados.</p>}
+          ) : <p className="mt-3 text-sm font-medium text-muted-foreground">Sin movimientos registrados.</p>}
         </Card>
       </div>
     </section>
@@ -381,63 +382,74 @@ export default function HistorialRecepciones() {
   })
 
   const pagination = history?.paginacion || { pagina: page, total: 0, totalPaginas: 1 }
+  const hasFilters = Boolean(folio || product || provider || state || dateFrom || dateTo)
+  const clearFilters = () => {
+    setFolio('')
+    setProduct('')
+    setProvider('')
+    setState('')
+    setDateFrom('')
+    setDateTo('')
+    setPage(1)
+  }
 
   return (
-    <div className="mx-auto max-w-screen-2xl space-y-5 pb-12">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="page-workspace mx-auto max-w-screen-2xl space-y-5 pb-12">
+      <header className="workspace-header">
         <div>
-          <h1 className="flex items-center gap-3 text-3xl font-black tracking-tight">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary"><History aria-hidden="true" className="h-6 w-6" /></span>
+          <p className="workspace-eyebrow">Archivo de mercancía</p>
+          <h1 className="workspace-title flex items-center gap-3">
+            <History aria-hidden="true" className="h-6 w-6 text-primary" />
             Historial de recepciones
           </h1>
-          <p className="mt-2 text-sm font-bold text-muted-foreground">Consulta preservada, sin eliminación; edición y Excel solo para administración mientras esté pendiente.</p>
+          <p className="workspace-description">Encuentra una recepción y consulta sus artículos, cambios y notas.</p>
         </div>
-        {isFetching && !isLoading && <p role="status" className="flex items-center gap-2 text-xs font-bold text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Actualizando resultados…</p>}
+        {isFetching && !isLoading && <p role="status" className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Actualizando resultados…</p>}
       </header>
 
-      <Card className="border-border bg-card/90 p-4 shadow-sm">
-        <div className="mb-3 flex items-center gap-2">
-          <Filter aria-hidden="true" className="h-5 w-5 text-primary" />
-          <h2 className="font-black">Filtros del servidor</h2>
+      <Card className="workspace-toolbar border-border bg-card p-5">
+        <div className="history-filter-heading">
+          <div className="flex items-center gap-2"><Filter aria-hidden="true" className="h-4 w-4 text-primary" /><h2 className="font-semibold">Filtros</h2><span className="hidden text-xs text-muted-foreground sm:inline">Combina los campos para afinar tu búsqueda.</span></div>
+          <Button type="button" variant="ghost" className="min-h-9 px-3 text-xs" disabled={!hasFilters} onClick={clearFilters}>Limpiar filtros</Button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-          <label className="text-xs font-black text-muted-foreground">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <label className="text-xs font-semibold text-muted-foreground">
             Buscar folio
             <span className="relative mt-1 block">
               <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" />
-              <input value={folio} onChange={(event) => setFolio(event.target.value)} className="min-h-11 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+              <input type="search" placeholder="Número de factura" value={folio} onChange={(event) => setFolio(event.target.value)} className="min-h-11 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
             </span>
           </label>
-          <label className="text-xs font-black text-muted-foreground">
+          <label className="text-xs font-semibold text-muted-foreground">
             Buscar producto
-            <input value={product} onChange={(event) => setProduct(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            <input type="search" placeholder="Nombre o código" value={product} onChange={(event) => setProduct(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </label>
-          <label className="text-xs font-black text-muted-foreground">
+          <label className="text-xs font-semibold text-muted-foreground">
             Proveedor
-            <input value={provider} onChange={(event) => { setProvider(event.target.value); setPage(1) }} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            <input type="search" placeholder="Nombre del proveedor" value={provider} onChange={(event) => { setProvider(event.target.value); setPage(1) }} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </label>
-          <label className="text-xs font-black text-muted-foreground">
+          <label className="text-xs font-semibold text-muted-foreground">
             Estado
             <select value={state} onChange={(event) => { setState(event.target.value); setPage(1) }} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {STATES.map((value) => <option key={value || 'todos'} value={value}>{value || 'Todos'}</option>)}
             </select>
           </label>
-          <label className="text-xs font-black text-muted-foreground">
+          <label className="text-xs font-semibold text-muted-foreground">
             Desde
             <input type="date" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setPage(1) }} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </label>
-          <label className="text-xs font-black text-muted-foreground">
+          <label className="text-xs font-semibold text-muted-foreground">
             Hasta
             <input type="date" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setPage(1) }} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </label>
         </div>
       </Card>
 
-      <Card className="overflow-hidden border-border bg-card/90 shadow-sm">
+      <Card className="workspace-panel overflow-hidden border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
               <div>
-                <h2 className="flex items-center gap-2 font-black"><ClipboardList aria-hidden="true" className="h-5 w-5 text-primary" /> Resultados</h2>
-                <p className="mt-1 text-xs font-bold text-muted-foreground">{pagination.total} recepciones · Página {pagination.pagina} de {pagination.totalPaginas}</p>
+                <h2 className="flex items-center gap-2 font-semibold"><ClipboardList aria-hidden="true" className="h-5 w-5 text-primary" /> Resultados</h2>
+                <p className="mt-1 text-xs font-medium text-muted-foreground">{pagination.total} recepciones · Página {pagination.pagina} de {pagination.totalPaginas}</p>
               </div>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" className="min-h-11 gap-2" aria-label="Página anterior" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>
@@ -457,15 +469,15 @@ export default function HistorialRecepciones() {
                     key={row.id}
                     aria-label={`Abrir ${row.numero_remision}`}
                     onClick={() => setSelectedId(row.id)}
-                    className="grid min-h-20 w-full gap-3 p-4 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[1.2fr_1fr_1fr_auto] sm:items-center"
+                    className="history-row grid min-h-20 w-full gap-3 p-5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[1.2fr_1fr_1fr_auto] sm:items-center"
                   >
                     <div>
-                      <p className="font-mono text-sm font-black">{row.numero_remision}</p>
-                      <p className="mt-1 text-xs font-bold text-muted-foreground">{row.items} artículos</p>
+                      <p className="font-mono text-sm font-semibold">{row.numero_remision}</p>
+                      <p className="mt-1 text-xs font-medium text-muted-foreground">{row.items} artículos</p>
                     </div>
-                    <p className="text-sm font-bold">{row.proveedor || 'MANUAL'}</p>
-                    <p className="flex items-center gap-2 text-xs font-bold text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" /> {formatDate(row.fecha_carga)}</p>
-                    <span className={`justify-self-start rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider sm:justify-self-end ${stateStyles(row.estado)}`}>{row.estado}</span>
+                    <p className="text-sm font-medium">{row.proveedor || 'MANUAL'}</p>
+                    <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" /> {formatDate(row.fecha_carga)}</p>
+                    <span className={`justify-self-start rounded-full border px-3 py-1 text-xs font-semibold   sm:justify-self-end ${stateStyles(row.estado)}`}>{row.estado}</span>
                   </button>
                 ))}
               </div>
@@ -478,7 +490,7 @@ export default function HistorialRecepciones() {
             <div className="flex items-center justify-between gap-4">
               <DialogTitle>Recepción {detail?.remision?.numero_remision || ''}</DialogTitle>
               <DialogClose asChild>
-                <Button type="button" variant="outline" className="min-h-11 font-black">
+                <Button type="button" variant="outline" className="min-h-11 font-semibold">
                   Cerrar detalle
                 </Button>
               </DialogClose>

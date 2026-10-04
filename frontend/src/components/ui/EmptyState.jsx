@@ -9,9 +9,9 @@ export default function EmptyState({
 }) {
   return (
     <div className={cn('flex min-h-40 flex-col items-center justify-center gap-2 px-4 py-10 text-center', className)}>
-      <Icon className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
-      <p className="font-bold text-foreground">{title}</p>
-      {description && <p className="max-w-md text-sm text-muted-foreground">{description}</p>}
+      <span className="workspace-empty-icon"><Icon className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" /></span>
+      <p className="font-semibold text-foreground">{title}</p>
+      {description && <p className="max-w-md text-sm leading-5 text-muted-foreground">{description}</p>}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import ManagementHeader from '@/components/management/ManagementHeader'
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'use-debounce'
@@ -84,7 +85,7 @@ export default function Catalogo() {
     {
       accessorKey: 'codigo_barras',
       header: 'Código Barras',
-      cell: info => <span className="font-bold text-indigo-400">{info.getValue()}</span>
+      cell: info => <span className="font-medium text-primary">{info.getValue()}</span>
     },
     {
       accessorKey: 'descripcion',
@@ -110,18 +111,16 @@ export default function Catalogo() {
   })
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div>
-        <h1 className="text-3xl font-black text-slate-100 tracking-tight">Catálogo Maestro</h1>
-        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1.5 ml-1">Base de datos central de productos</p>
-      </div>
+    <div className="page-workspace space-y-6">
+      <ManagementHeader icon={Search} eyebrow="Productos · Consulta" title="Catálogo Maestro" description="Encuentra claves, códigos y descripciones de tu catálogo SICAR." />
 
-      <Card className="glass-panel border-slate-800/60 bg-slate-900/40 shadow-sm">
-        <CardContent className="p-6">
-          <div className="flex flex-col sm:flex-row gap-4 justify-between items-center mb-6">
-            <div className="relative w-full max-w-md group">
+      <Card className="workspace-panel overflow-hidden">
+        <CardContent className="p-0">
+          <div className="workspace-toolbar flex flex-col gap-4 border-b border-border p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full min-w-0 group sm:max-w-xl">
               <input
-                type="text"
+                type="search"
+                aria-label="Buscar productos en el catálogo"
                 value={globalFilter}
                 onChange={e => {
                   setGlobalFilter(e.target.value)
@@ -130,20 +129,20 @@ export default function Catalogo() {
                   setPagination(prev => ({ ...prev, pageIndex: 0 }))
                 }}
                 placeholder="Buscar por clave, código o descripción..."
-                className="w-full pl-10 pr-4 py-3 border-2 border-input bg-background text-foreground placeholder:text-muted-foreground rounded-xl focus:ring-4 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none shadow-inner transition-all font-bold"
+                className="w-full pl-10 pr-4 py-3 border border-input bg-background text-foreground placeholder:text-muted-foreground rounded-xl focus:ring-2 focus:ring-ring focus:border-ring outline-none transition-all font-medium"
               />
-              <Search className="absolute left-3 top-3.5 w-5 h-5 text-slate-500 group-focus-within:text-indigo-500 transition-colors" />
+              <Search className="absolute left-3 top-3.5 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               {isFetching && (
-                <div role="status" aria-live="polite" className="flex items-center text-sm font-bold text-muted-foreground bg-secondary px-4 py-2 rounded-lg border border-border">
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin text-indigo-500" />
+                <div role="status" aria-live="polite" className="flex items-center text-sm font-medium text-muted-foreground bg-secondary px-4 py-2 rounded-lg border border-border">
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin text-primary" />
                   Cargando datos...
                 </div>
               )}
               {isCatalogAdmin && <>
                 <input ref={fileInputRef} type="file" aria-label="Seleccionar reporte Excel SICAR" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" className="sr-only" onChange={selectCatalogFile} />
-                <Button type="button" onClick={() => fileInputRef.current?.click()} disabled={importMutation.isPending} className="font-bold">
+                <Button type="button" onClick={() => fileInputRef.current?.click()} disabled={importMutation.isPending} className="font-medium">
                   {importMutation.isPending ? <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <Upload aria-hidden="true" className="mr-2 h-4 w-4" />}
                   {importMutation.isPending ? 'Importando…' : 'Importar Excel SICAR'}
                 </Button>
@@ -152,7 +151,7 @@ export default function Catalogo() {
           </div>
 
           {isError && (
-            <div role="alert" className="mb-6 flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm font-bold text-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div role="alert" className="mb-6 flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm font-medium text-foreground sm:flex-row sm:items-center sm:justify-between">
               <span>No se pudo cargar el catálogo: {error.message}</span>
               <Button type="button" variant="outline" onClick={() => refetch()} className="w-fit border-destructive/40 bg-background">
                 <RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />Reintentar
@@ -160,12 +159,12 @@ export default function Catalogo() {
             </div>
           )}
 
-          <div className="rounded-xl border border-border overflow-hidden bg-background shadow-inner">
+          <div className="overflow-hidden bg-card">
             <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left text-sm">
-                <thead className="bg-secondary text-muted-foreground text-[10px] uppercase font-black tracking-widest backdrop-blur-md">
+                <thead className="bg-secondary text-muted-foreground text-xs font-semibold">
                   {table.getHeaderGroups().map(headerGroup => (
-                    <tr key={headerGroup.id} className="border-b border-slate-800/60">
+                    <tr key={headerGroup.id} className="border-b border-border">
                       {headerGroup.headers.map(header => (
                         <th key={header.id} className="px-6 py-4">
                           {header.isPlaceholder
@@ -184,7 +183,7 @@ export default function Catalogo() {
                     table.getRowModel().rows.map(row => (
                       <tr key={row.id} className="hover:bg-accent transition-colors text-foreground">
                         {row.getVisibleCells().map((cell) => (
-                          <td key={cell.id} className="px-6 py-4 font-bold">
+                          <td key={cell.id} className="px-6 py-4 font-medium">
                             {flexRender(cell.column.columnDef.cell, cell.getContext())}
                           </td>
                         ))}
@@ -192,7 +191,7 @@ export default function Catalogo() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={columns.length} className="px-6 py-12 text-center text-slate-500 font-bold">
+                      <td colSpan={columns.length} className="px-6 py-12 text-center text-muted-foreground font-medium">
                         {isError ? `Error: ${error.message}` : isLoading ? 'Cargando...' : 'No se encontraron resultados.'}
                       </td>
                     </tr>
@@ -203,10 +202,10 @@ export default function Catalogo() {
           </div>
 
           {/* Pagination Controls */}
-          <div className="flex items-center justify-between mt-6">
-            <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">
-              Página <span className="text-slate-200">{table.getState().pagination.pageIndex + 1}</span> de{' '}
-              <span className="text-slate-200">{table.getPageCount()}</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5">
+            <div className="text-xs font-medium text-muted-foreground">
+              Página <span className="text-foreground">{table.getState().pagination.pageIndex + 1}</span> de{' '}
+              <span className="text-foreground">{table.getPageCount()}</span>
               {data?.meta?.total && ` (${data.meta.total} totales)`}
             </div>
             <div className="flex items-center gap-2">
@@ -218,7 +217,7 @@ export default function Catalogo() {
                   table.previousPage()
                 }}
                 disabled={!table.getCanPreviousPage()}
-                className="bg-background border-border text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50 font-bold"
+                className="bg-background border-border text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50 font-medium"
               >
                 <ChevronLeft className="w-4 h-4 mr-1" />
                 Anterior
@@ -231,7 +230,7 @@ export default function Catalogo() {
                   table.nextPage()
                 }}
                 disabled={!table.getCanNextPage()}
-                className="bg-background border-border text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50 font-bold"
+                className="bg-background border-border text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50 font-medium"
               >
                 Siguiente
                 <ChevronRight className="w-4 h-4 ml-1" />

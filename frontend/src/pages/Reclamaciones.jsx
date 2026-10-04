@@ -5,18 +5,22 @@ import { canAccess } from '@/auth/permissions'
 import { readSession } from '@/auth/session'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { AlertOctagon, CheckCircle2, ShieldCheck, Check, Save } from 'lucide-react'
+import { AlertOctagon, CheckCircle2, ShieldCheck, Check, Save, Search } from 'lucide-react'
+import EmptyState from '@/components/ui/EmptyState'
+import LoadingState from '@/components/ui/LoadingState'
+import '@/styles/operations.css'
 import Swal from 'sweetalert2'
 
 export default function Reclamaciones() {
   const queryClient = useQueryClient()
   const [selectedIncidencia, setSelectedIncidencia] = useState(null)
+  const [folioSearch, setFolioSearch] = useState('')
   
   const session = readSession()
   const isAdmin = canAccess(session?.user, 'reclamaciones') && session.user.rol === 'admin'
 
   // Fetch list of incidencias
-  const { data: incidencias, isLoading: loadingList } = useQuery({
+  const { data: incidencias, isLoading: loadingList, error: listError } = useQuery({
     queryKey: ['reclamaciones_list'],
     queryFn: async () => {
       const res = await api.get('/api/reclamaciones')
@@ -26,7 +30,7 @@ export default function Reclamaciones() {
   })
 
   // Fetch details of selected incidencia
-  const { data: items, isLoading: loadingDetails } = useQuery({
+  const { data: items, isLoading: loadingDetails, error: detailError } = useQuery({
     queryKey: ['reclamaciones_detail', selectedIncidencia?.id],
     queryFn: async () => {
       if (!selectedIncidencia) return null
@@ -64,144 +68,25 @@ export default function Reclamaciones() {
     guardarConteoMutation.mutate({ id_item, nuevo_valor })
   }
 
+  const filteredIncidencias = (incidencias || []).filter((row) => String(row.numero_remision || '').toLocaleLowerCase('es-MX').includes(folioSearch.trim().toLocaleLowerCase('es-MX')))
+
   return (
-    <div className="flex min-h-0 flex-col gap-6 animate-in fade-in duration-500 pb-10 lg:flex-row">
-      
-      {/* Sidebar de Incidencias */}
-      <div className="w-full flex-none flex flex-col gap-4 lg:w-80 lg:self-start">
-        <div>
-          <h2 className="font-black text-2xl tracking-tight text-slate-100 flex items-center gap-2">
-            <AlertOctagon className="text-red-500 w-6 h-6" /> Rectificación y re-conteo
-          </h2>
-          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1 block">Artículos por rectificar</span>
-        </div>
-        
-        <div className="max-h-[min(55dvh,36rem)] overflow-y-auto space-y-3 pr-2 custom-scrollbar">
-          {loadingList ? (
-             [...Array(4)].map((_, i) => (
-              <div key={i} className="animate-pulse bg-muted rounded-2xl h-24 w-full"></div>
-            ))
-          ) : incidencias?.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-40 opacity-40 text-slate-500">
-              <ShieldCheck className="w-12 h-12 mb-2 text-emerald-500" />
-              <span className="font-bold tracking-wide">Sin incidencias</span>
-            </div>
-          ) : (
-            incidencias?.map((row) => (
-              <div 
-                key={row.id} 
-                onClick={() => setSelectedIncidencia(row)}
-                className={`glass-panel border shadow-sm hover:shadow-md cursor-pointer transition-all duration-300 rounded-2xl p-4 active:scale-95 group ${
-                  selectedIncidencia?.id === row.id ? 'border-red-500 bg-red-500/10' : 'border-slate-800/60 bg-slate-900/40 hover:bg-slate-800/50'
-                }`}
-              >
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="font-black text-slate-200 text-base tracking-tight"># {row.numero_remision}</h3>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-red-500 text-white shadow-lg shadow-red-500/20">
-                    {row.items_pendientes}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-500 font-bold">
-                  {new Date(row.fecha_carga).toLocaleDateString()}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Detalle Principal */}
-      <div className="flex-1 glass-panel shadow-sm rounded-[2rem] overflow-visible relative">
-        {!selectedIncidencia ? (
-            <div className="flex min-h-64 flex-col items-center justify-center text-slate-600">
-             <AlertOctagon className="w-24 h-24 mb-6 opacity-30 text-red-500" />
-             <p className="text-2xl font-black tracking-tight text-slate-500">Selecciona un folio</p>
-           </div>
-        ) : loadingDetails ? (
-            <div className="flex min-h-64 flex-col items-center justify-center">
-             <span className="loading loading-spinner text-red-500 w-12 h-12"></span>
-           </div>
-        ) : items?.length === 0 ? (
-            <div className="flex min-h-64 flex-col items-center justify-center animate-in fade-in">
-             <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center text-white shadow-xl shadow-emerald-500/20 mb-4">
-               <Check className="w-10 h-10" />
-             </div>
-             <h2 className="text-2xl font-black tracking-tight text-slate-100">Incidencias Resueltas</h2>
-           </div>
-        ) : (
-           <>
-             {/* Header */}
-             <div className="px-6 py-4 border-b border-slate-800/60 bg-slate-900/50 flex justify-between items-center backdrop-blur-md">
-                <div>
-                  <h1 className="font-black text-2xl text-slate-100 leading-none tracking-tight flex items-center gap-3">
-                    # {selectedIncidencia.numero_remision}
-                    <span className="px-3 py-1 rounded-full text-[10px] uppercase font-black bg-red-500/10 text-red-400 border border-red-500/20 shadow-inner">Re-conteo Físico</span>
-                  </h1>
-                </div>
-                {isAdmin && (
-                  <Button className="bg-emerald-600 hover:bg-emerald-500 text-white font-black gap-2 shadow-lg shadow-emerald-500/20 transition-all active:scale-95">
-                    <CheckCircle2 className="w-4 h-4" /> Terminar
-                  </Button>
-                )}
-             </div>
-             
-             {/* Lista de Items */}
-              <div className="max-h-[min(65dvh,52rem)] overflow-y-auto p-6 space-y-4 bg-slate-950/20 custom-scrollbar">
-               {items?.map((item) => (
-                 <Card key={item.id} className="glass-panel border-2 border-slate-800/50 bg-slate-900/40 shadow-sm transition-all overflow-hidden hover:border-slate-700 hover:bg-slate-900/60">
-                   <div className="p-4 flex flex-col md:flex-row items-center gap-6">
-                     
-                     <div className="flex-1 w-full md:w-auto text-center md:text-left">
-                        <div className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1.5">Verificar Cantidad</div>
-                        <h3 className="font-black text-slate-200 text-lg leading-tight mb-2 tracking-tight">{item.descripcion_original}</h3>
-                        <span className="bg-slate-950/50 text-slate-400 px-2 py-1 rounded-md font-mono text-xs font-bold border border-slate-700/50 shadow-inner">{item.codigo_proveedor}</span>
-                     </div>
-                     
-                     <div className="flex items-stretch gap-3 justify-center w-full md:w-auto">
-                        <div className="relative w-full md:w-48 border-2 border-slate-700 focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/20 rounded-xl overflow-hidden shadow-inner bg-slate-950/50 transition-all">
-                           <span className="absolute top-1 left-0 w-full text-center text-[8px] font-black text-slate-500 uppercase tracking-widest pointer-events-none drop-shadow-md">
-                             CONTEO FÍSICO
-                           </span>
-                           <input 
-                             type="number" 
-                             id={`inp_verify_${item.id}`}
-                             defaultValue={item.existencia_lapiz > 0 ? item.existencia_lapiz : ''}
-                             placeholder="?"
-                             className="w-full h-16 text-center font-black text-4xl text-indigo-400 focus:outline-none bg-transparent pt-3"
-                             onKeyDown={(e) => { if (e.key === 'Enter') handleGuardar(item.id) }}
-                           />
-                        </div>
-                        
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="w-16 h-16 border-2 border-slate-700 text-slate-400 bg-slate-950/30 hover:bg-indigo-600 hover:border-indigo-600 hover:text-white rounded-xl transition-all shadow-inner"
-                          onClick={() => handleGuardar(item.id)}
-                          title="Guardar Dato"
-                        >
-                           <Save className="w-6 h-6" />
-                        </Button>
-                        
-                        {isAdmin && (
-                          <div className="border-l-2 border-slate-800/60 pl-3 flex flex-col justify-center">
-                            <Button 
-                              size="icon" 
-                              className="w-16 h-16 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl shadow-lg shadow-emerald-500/20 transition-all"
-                              onClick={() => validarItemMutation.mutate(item.id)}
-                              title="Aceptar Corrección"
-                            >
-                               <Check className="w-8 h-8 font-black" />
-                            </Button>
-                          </div>
-                        )}
-                     </div>
-
-                   </div>
-                 </Card>
-               ))}
-             </div>
-           </>
-        )}
+    <div className="page-workspace mx-auto grid max-w-screen-2xl gap-6 pb-10">
+      <header className="workspace-header"><div><p className="workspace-eyebrow">Control de mercancía</p><h1 className="workspace-title">Rectificación y re-conteo</h1><p className="workspace-description">Artículos por rectificar. Revisa el conteo físico y guarda la cantidad correcta.</p></div><span className="operation-role"><AlertOctagon aria-hidden="true" className="mr-2 h-3.5 w-3.5 text-warning" />{incidencias?.length || 0} folios pendientes</span></header>
+      <div className="flex min-h-0 flex-col gap-6 xl:flex-row">
+        <aside aria-label="Folios con incidencias" className="claim-folio-list w-full flex-none xl:w-72 xl:self-start">
+          <h2 className="text-base font-semibold">Folios pendientes</h2><p className="text-xs text-muted-foreground">Elige la factura que vas a revisar.</p>
+          <label className="claim-search"><Search aria-hidden="true" className="h-4 w-4 shrink-0" /><input type="search" aria-label="Buscar folio pendiente" placeholder="Buscar folio" value={folioSearch} onChange={(event) => setFolioSearch(event.target.value)} /></label>
+          <div className="max-h-[55vh] overflow-y-auto space-y-3 custom-scrollbar">
+            {loadingList ? <LoadingState compact label="Cargando folios…" /> : listError ? <p role="alert" className="text-sm text-destructive">No se pudieron cargar los folios. Intenta actualizar la página.</p> : !incidencias?.length ? <EmptyState icon={ShieldCheck} title="Sin incidencias" className="min-h-40" /> : !filteredIncidencias.length ? <p className="py-4 text-sm text-muted-foreground">No hay folios con esa búsqueda.</p> : filteredIncidencias.map((row) => <button type="button" key={row.id} aria-pressed={selectedIncidencia?.id === row.id} onClick={() => setSelectedIncidencia(row)} className={`w-full rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedIncidencia?.id === row.id ? 'border-primary/40 bg-primary/10' : 'border-border bg-card hover:bg-accent'}`}><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-foreground">{row.numero_remision}</h3><span className="operation-status bg-warning/10 text-warning">{row.items_pendientes} pendientes</span></div><p className="text-xs text-muted-foreground">{new Date(row.fecha_carga).toLocaleDateString('es-MX')}</p></button>)}
+          </div>
+        </aside>
+        <section className="workspace-panel min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card" aria-label="Artículos por rectificar">
+          {!selectedIncidencia ? <div className="claim-selection"><span><AlertOctagon aria-hidden="true" className="h-7 w-7" /></span><h2>Selecciona un folio</h2><p>Abre una factura de la lista para revisar sus artículos y corregir las cantidades.</p></div> : loadingDetails ? <LoadingState label="Cargando artículos por rectificar…" className="min-h-64" /> : detailError ? <div role="alert" className="p-6 text-destructive">No se pudieron cargar los artículos. Selecciona el folio de nuevo o actualiza la página.</div> : !items?.length ? <div className="claim-selection"><span><CheckCircle2 aria-hidden="true" className="h-7 w-7 text-success" /></span><h2>Incidencias resueltas</h2><p>Este folio ya no tiene artículos por rectificar.</p></div> : <>
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-5 py-5"><div><p className="workspace-eyebrow">Re-conteo físico</p><h2 className="mt-1 text-xl font-semibold tracking-tight">{selectedIncidencia.numero_remision}</h2><p className="mt-2 text-xs text-muted-foreground">{items.length} artículos por revisar · Enter guarda el conteo</p></div>{isAdmin && <span className="operation-status border border-border bg-secondary text-muted-foreground">Valida cada artículo al terminar</span>}</div>
+            <div className="space-y-4 p-4 sm:p-5">{items.map((item) => <Card key={item.id} className="overflow-hidden border border-border bg-card"><div className="claim-item"><div className="min-w-0 flex-1"><p className="mb-1.5 text-xs font-medium text-muted-foreground">Artículo por verificar</p><h3 className="mb-2 text-base font-semibold leading-tight">{item.descripcion_original}</h3><span className="inline-block rounded-md border border-border bg-secondary px-2 py-1 font-mono text-xs text-muted-foreground">{item.codigo_proveedor}</span></div><div className="claim-item-actions"><div className="claim-count-field"><label htmlFor={`inp_verify_${item.id}`}>Conteo físico</label><input type="number" id={`inp_verify_${item.id}`} aria-label={`Conteo físico de ${item.descripcion_original}`} defaultValue={item.existencia_lapiz != null ? item.existencia_lapiz : ''} placeholder="Cantidad" onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (!guardarConteoMutation.isPending) handleGuardar(item.id) } }} /></div><Button variant="outline" aria-label={`Guardar conteo de ${item.descripcion_original}`} disabled={guardarConteoMutation.isPending} onClick={() => handleGuardar(item.id)} className="gap-2"><Save aria-hidden="true" className="h-4 w-4" />Guardar</Button>{isAdmin && <Button variant="secondary" aria-label={`Validar corrección de ${item.descripcion_original}`} disabled={validarItemMutation.isPending || guardarConteoMutation.isPending} onClick={() => validarItemMutation.mutate(item.id)} className="gap-2"><Check aria-hidden="true" className="h-4 w-4 text-success" />Validar</Button>}</div></div></Card>)}</div>
+          </>}
+        </section>
       </div>
     </div>
   )
