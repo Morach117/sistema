@@ -13,6 +13,7 @@ dist/
 *.env
 config/.active_port
 data/.jwt-secret
+data/updates/
 
 # Logs
 *.log

@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { SOURCE, SHA, isManaged, inspectInstallation, validateManifest } = require('../services/system-update-source');
 
 const repoRoot = path.resolve(__dirname, '..');
 const frontendRoot = path.join(repoRoot, 'frontend');
@@ -87,6 +89,10 @@ function isInside(parent, candidate) {
 }
 
 function copyReleaseTree(sourceRoot, destinationRoot, outputRoot) {
+  sourceRoot = path.resolve(sourceRoot);
+  destinationRoot = path.resolve(destinationRoot);
+  outputRoot = path.resolve(outputRoot);
+  if (fs.lstatSync(sourceRoot).isSymbolicLink()) throw new Error('The release source cannot be a symbolic link.');
   const excludedTopLevel = new Set([
     '.git',
     '.codex-remote-attachments',
@@ -96,14 +102,24 @@ function copyReleaseTree(sourceRoot, destinationRoot, outputRoot) {
     'node_modules',
     'artifacts',
     'backups',
-    'logs'
+    'logs',
+    'data',
+    'uploads',
+    'csv',
+    '.agents',
+    '.gemini',
+    '.worktrees',
+    '.superpowers',
+    '.npm-cache'
   ]);
+  const excludedSegments = new Set(['.git', 'node_modules', '.agents', '.gemini', '.worktrees', '.superpowers', '.npm-cache', '.npmrc', '.netrc']);
 
   fs.cpSync(sourceRoot, destinationRoot, {
     recursive: true,
     force: true,
     filter(source) {
       const normalizedSource = path.resolve(source);
+      if (fs.lstatSync(normalizedSource).isSymbolicLink()) return false;
 
       if (normalizedSource === sourceRoot) {
         return true;
@@ -127,10 +143,53 @@ function copyReleaseTree(sourceRoot, destinationRoot, outputRoot) {
         return true;
       }
 
-      const [topLevel] = relative.split(path.sep);
-      return !excludedTopLevel.has(topLevel);
+      const parts = relative.split(path.sep).map((part) => part.toLowerCase());
+      const [topLevel] = parts;
+      if (excludedTopLevel.has(topLevel) || parts.some((part) => excludedSegments.has(part) || /^\.env(?:\.|$)/.test(part) || /\.env$/.test(part) || part === '.jwt-secret')) return false;
+      const portablePath = parts.join('/');
+      if (portablePath === 'config/.active_port') return false;
+      // The updater builds its own frontend; the initial offline package must also carry the ready-to-use build.
+      return portablePath === 'frontend/dist' || portablePath.startsWith('frontend/dist/') || isManaged(portablePath);
     }
   });
+}
+
+function managedStageFiles(stageRoot) {
+  const files = [];
+  const visit = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const fullPath = path.join(directory, entry.name);
+      if (entry.isSymbolicLink()) throw new Error('The offline release contains a symbolic link.');
+      if (entry.isDirectory()) visit(fullPath);
+      else if (entry.isFile()) {
+        const relative = path.relative(stageRoot, fullPath).split(path.sep).join('/');
+        if (relative !== 'update-manifest.json' && isManaged(relative)) files.push(relative);
+      }
+    }
+  };
+  visit(stageRoot);
+  return validateManifest(files);
+}
+
+async function writeUpdateManifest(sourceRoot, stageRoot) {
+  const installation = await inspectInstallation(sourceRoot);
+  const files = managedStageFiles(stageRoot);
+  const tracked = new Set(installation.files.map((file) => file.toLowerCase()));
+  const copied = new Set(files.map((file) => file.toLowerCase()));
+  const hasUntrackedCode = installation.git && files.some((file) => !tracked.has(file.toLowerCase()));
+  const missingTrackedCode = installation.files.some((file) => !copied.has(file.toLowerCase()));
+  const identified = SHA.test(installation.commit) && !installation.dirty && !hasUntrackedCode && !missingTrackedCode && (installation.git || installation.verified === true);
+  const hashes = Object.fromEntries(files.map((file) => [file, createHash('sha256').update(fs.readFileSync(path.join(stageRoot, file))).digest('hex')]));
+  const manifest = {
+    commit: identified ? installation.commit : null,
+    files,
+    hashes,
+    version: installation.version,
+    branch: SOURCE.branch,
+    ...(identified ? {} : { identificationError: 'Este paquete se generó con cambios locales o sin una versión identificable. Usa una publicación limpia para habilitar las actualizaciones integradas.' })
+  };
+  fs.writeFileSync(path.join(stageRoot, 'update-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
 }
 
 function scanForRuntimeCdns(distRoot) {
@@ -196,7 +255,7 @@ function writeInstructions(stageRoot) {
   fs.writeFileSync(path.join(stageRoot, 'OFFLINE-INSTALL.txt'), instructions);
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2));
 
   if (options.help) {
@@ -215,6 +274,7 @@ function main() {
   fs.mkdirSync(outputRoot, { recursive: true });
 
   copyReleaseTree(repoRoot, stageRoot, outputRoot);
+  await writeUpdateManifest(repoRoot, stageRoot);
   fs.mkdirSync(cacheDir, { recursive: true });
 
   primeOfflineCache(stageRoot, cacheDir);
@@ -223,9 +283,11 @@ function main() {
   process.stdout.write(`${stageRoot}\n`);
 }
 
-try {
-  main();
-} catch (error) {
-  process.stderr.write(`${error.message}\n`);
-  process.exitCode = 1;
+if (require.main === module) {
+  main().catch((error) => {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  });
 }
+
+module.exports = { copyReleaseTree, managedStageFiles, writeUpdateManifest };

@@ -120,6 +120,15 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: /configuración de clientes/i })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('keeps updates administrator-only in navigation even with a legacy employee permission', () => {
+    const { unmount } = renderShell(employee(['dashboard', 'actualizaciones']))
+    expect(screen.queryByRole('link', { name: /^actualizaciones$/i })).not.toBeInTheDocument()
+
+    unmount()
+    renderShell({ id: 1, usuario: 'admin', nombre: 'Administrador', rol: 'admin', permisos: [] }, '/actualizaciones')
+    expect(screen.getByRole('link', { name: /^actualizaciones$/i })).toHaveAttribute('aria-current', 'page')
+  })
+
   it('moves focus into the drawer and returns it after Escape', () => {
     renderShell()
     const trigger = screen.getByRole('button', { name: /abrir navegación/i })

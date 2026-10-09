@@ -58,3 +58,11 @@ test('returns one validated database identity for the server, pool and backup', 
     database: 'branch_catalog'
   });
 });
+
+test('enables automatic startup updates by default and allows disabling them explicitly', () => {
+  const source = { NODE_ENV: 'production', JWT_SECRET: 'a'.repeat(32) };
+  assert.equal(loadEnv(source).autoUpdateOnStartup, true);
+  assert.equal(loadEnv({ ...source, SYSTEM_AUTO_UPDATE: 'true' }).autoUpdateOnStartup, true);
+  assert.equal(loadEnv({ ...source, SYSTEM_AUTO_UPDATE: 'false' }).autoUpdateOnStartup, false);
+  assert.equal(loadEnv({ NODE_ENV: 'test' }).autoUpdateOnStartup, false);
+});

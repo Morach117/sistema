@@ -149,7 +149,7 @@ describe('ProtectedRoute', () => {
     '/catalogo',
     '/evolucion-precios',
     '/usuarios',
-    '/avisos-precios',
+    '/actualizaciones',
   ])('guards the real %s application route', async (path) => {
     saveSession({ token: 'signed-token', user: employee(['dashboard']) })
 

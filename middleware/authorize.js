@@ -12,11 +12,12 @@ const MODULES = Object.freeze([
   'auditoria',
   'admin-traspasos',
   'clientes',
-  'clientes-configuracion'
+  'clientes-configuracion',
+  'actualizaciones'
 ]);
 
 const moduleAllowlist = new Set(MODULES);
-const adminOnlyModules = new Set(['clientes-configuracion']);
+const adminOnlyModules = new Set(['clientes-configuracion', 'actualizaciones']);
 const actionAllowlist = new Set(['read', 'write']);
 
 function denyAccess(res) {

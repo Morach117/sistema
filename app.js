@@ -46,6 +46,7 @@ function createApp({
   clientRemoteDiscoveryService,
   branchCatalogService,
   priceNoticeService,
+  systemUpdateService,
   apiPort = Number(process.env.PORT || 3000),
   readinessCheck = defaultReadinessCheck,
   readinessAccess = isLoopbackReadinessRequest,
@@ -54,6 +55,7 @@ function createApp({
   const app = express();
   const allowedOrigins = new Set(corsOrigins);
   const readinessProbe = createReadinessProbe(readinessCheck, readinessCacheMs);
+  const updates = systemUpdateService || require('./services/system-update-service').createSystemUpdateService({ apiPort });
   const prices = priceNoticeService || require('./services/price-notice-service').createPriceNoticeService();
 
   app.disable('x-powered-by');
@@ -65,6 +67,14 @@ function createApp({
   }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+  app.use('/api', (req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+        !req.path.startsWith('/actualizaciones') && !req.path.startsWith('/auth') && updates.isMaintenance?.()) {
+      return res.status(503).json({ success: false, error: 'El sistema está aplicando una actualización. Espera a que termine y vuelve a intentar.', requestId: req.requestId });
+    }
+    return next();
+  });
 
   app.get('/health', async (req, res) => {
     if (!readinessAccess(req)) {
@@ -94,6 +104,7 @@ function createApp({
   app.use('/api/bodega', require('./routes/bodega'));
   app.use('/api/dashboard', require('./routes/dashboard'));
   app.use('/api/usuarios', require('./routes/usuarios'));
+  app.use('/api/actualizaciones', require('./routes/actualizaciones').createActualizacionesRouter({ service: updates }));
   app.use('/api/traspasos', require('./routes/traspasos'));
   app.use('/api/recepciones', require('./routes/recepciones'));
   app.use('/api/avisos-precios', require('./routes/avisos-precios').createPriceNoticesRouter({ service: prices }));

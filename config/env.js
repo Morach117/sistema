@@ -49,6 +49,7 @@ function loadEnv(source = process.env, { localSecret = createLocalSecretStore() 
   return {
     env: source.NODE_ENV || 'development',
     port: parsePort(source.PORT || 3000, 'PORT'),
+    autoUpdateOnStartup: source.NODE_ENV !== 'test' && source.SYSTEM_AUTO_UPDATE !== 'false',
     jwtSecret,
     database: loadDatabaseConfig(source),
     corsOrigins: String(source.CORS_ORIGINS || '')

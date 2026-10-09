@@ -6,7 +6,7 @@ export function canAccess(user, module) {
   return Array.isArray(user.permisos) && user.permisos.includes(permission)
 }
 
-const ADMIN_ONLY_MODULES = new Set(['clientes-configuracion'])
+const ADMIN_ONLY_MODULES = new Set(['clientes-configuracion', 'actualizaciones'])
 
 export const EMPLOYEE_PERMISSION_OPTIONS = Object.freeze([
   { module: 'dashboard', label: 'Dashboard' },
@@ -35,6 +35,7 @@ const ROUTABLE_MODULES = new Set([
   'admin-traspasos',
   'clientes',
   'clientes-configuracion',
+  'actualizaciones',
 ])
 
 export function defaultPathFor(user) {

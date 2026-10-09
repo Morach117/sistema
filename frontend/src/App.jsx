@@ -38,6 +38,7 @@ const Reclamaciones = lazyWithOneReload(() => import('./pages/Reclamaciones'), '
 const EvolucionPrecios = lazyWithOneReload(() => import('./pages/EvolucionPrecios'), 'evolucion-precios')
 const Clientes = lazyWithOneReload(() => import('./pages/Clientes'), 'clientes')
 const ClientesConfiguracion = lazyWithOneReload(() => import('./pages/ClientesConfiguracion'), 'clientes-configuracion')
+const Actualizaciones = lazyWithOneReload(() => import('./pages/Actualizaciones'), 'actualizaciones')
 
 function RouteLoadingFallback() {
   return (
@@ -106,6 +107,7 @@ function App() {
         <Route path="usuarios" element={<ProtectedModule module="usuarios"><Usuarios /></ProtectedModule>} />
         <Route path="clientes" element={<ProtectedModule module="clientes"><Clientes /></ProtectedModule>} />
         <Route path="clientes-configuracion" element={<ProtectedModule module="clientes-configuracion"><ClientesConfiguracion /></ProtectedModule>} />
+        <Route path="actualizaciones" element={<ProtectedModule module="actualizaciones"><Actualizaciones /></ProtectedModule>} />
       </Route>
     </Routes>
   )

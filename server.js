@@ -5,6 +5,47 @@ const pool = require('./config/database');
 const { loadEnv } = require('./config/env');
 const { runMigrations } = require('./scripts/migrate');
 
+function createSystemUpdateService(options) {
+  return require('./services/system-update-service').createSystemUpdateService(options);
+}
+
+function scheduleStartupUpdate(httpServer, service, {
+  schedule,
+  cancel,
+  delayMs = 10_000,
+  reportError = (error) => require('./utils/logger').log(
+    'error', 'No se pudo completar la actualización automática al iniciar.', { error }
+  ),
+}) {
+  let stopped = false;
+  let scheduled = false;
+  let timer;
+
+  function onListening() {
+    if (stopped || scheduled) return;
+    scheduled = true;
+    timer = schedule(() => {
+      timer = undefined;
+      if (stopped) return;
+      Promise.resolve()
+        .then(() => service.runStartupUpdate({ shouldContinue: () => !stopped }))
+        .catch(reportError);
+    }, delayMs);
+    timer?.unref?.();
+  }
+
+  function stop() {
+    stopped = true;
+    if (timer !== undefined) cancel(timer);
+    httpServer.removeListener?.('listening', onListening);
+  }
+
+  httpServer.once?.('close', stop);
+  if (httpServer.listening) onListening();
+  else httpServer.once?.('listening', onListening);
+  return stop;
+}
+
 function createNetworkServices({ apiPort, database }) {
   const { createClientDiscoveryService } = require('./services/client-discovery-service');
   const { createTailscaleDiscoveryService } = require('./services/client-tailscale-discovery-service');
@@ -78,12 +119,15 @@ async function startServer({
   loadEnvFn = loadEnv,
   runMigrationsFn = runMigrations,
   createNetworkServicesFn = createNetworkServices,
+  createSystemUpdateServiceFn = createSystemUpdateService,
   scheduleRetryFn,
   cancelRetryFn,
   networkRetryBaseMs = 1_000,
   networkRetryMaxMs = 60_000,
+  startupUpdateDelayMs = 10_000,
 } = {}) {
   const config = loadEnvFn();
+  const autoUpdateOnStartup = config.autoUpdateOnStartup ?? (config.env !== 'test');
   const timers = require('node:timers');
   const scheduleRetry = scheduleRetryFn || timers.setTimeout;
   const cancelRetry = cancelRetryFn || timers.clearTimeout;
@@ -104,6 +148,12 @@ async function startServer({
     if (!Array.isArray(networkServices)) {
       throw new TypeError('La fábrica de servicios LAN debe devolver una lista de servicios.');
     }
+    const systemUpdateService = createSystemUpdateServiceFn !== createSystemUpdateService || hasDatabaseInterface
+      ? createSystemUpdateServiceFn({
+        apiPort: config.port,
+        autoUpdateOnStartup,
+      })
+      : undefined;
     const httpServer = createAppFn({
       corsOrigins: config.corsOrigins,
       environment: config.env,
@@ -112,8 +162,16 @@ async function startServer({
       clientRemoteDiscoveryService: createdNetworkServices.clientRemoteDiscoveryService,
       branchCatalogService: createdNetworkServices.branchCatalogService,
       priceNoticeService: createdNetworkServices.priceNoticeService,
+      systemUpdateService,
       apiPort: config.port,
     }).listen(config.port);
+    if (autoUpdateOnStartup && typeof systemUpdateService?.runStartupUpdate === 'function') {
+      scheduleStartupUpdate(httpServer, systemUpdateService, {
+        schedule: scheduleRetry,
+        cancel: cancelRetry,
+        delayMs: startupUpdateDelayMs,
+      });
+    }
     const stopNetworkServices = networkServices.map((service) => superviseNetworkService(service, {
       scheduleRetry,
       cancelRetry,
@@ -149,4 +207,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createNetworkServices, startServer, superviseNetworkService };
+module.exports = { createNetworkServices, scheduleStartupUpdate, startServer, superviseNetworkService };

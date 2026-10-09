@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, ArrowRightLeft, ContactRound, History, LayoutDashboard,
+  ArrowLeftRight, ArrowRightLeft, ArrowUpToLine, ContactRound, History, LayoutDashboard,
   MessageSquareWarning, Package, PackageOpen, ScanBarcode, Search,
   Settings2, ShieldAlert, TrendingUp, Users,
 } from 'lucide-react'
@@ -23,6 +23,7 @@ export const adminItems = [
   { name: 'Evolución Precios', path: '/evolucion-precios', icon: TrendingUp, description: 'Compara costos a través del tiempo', keywords: 'costos precios historial descuentos proveedores' },
   { name: 'Gestión Usuarios', path: '/usuarios', icon: Users, description: 'Administra usuarios y permisos', keywords: 'personal cuentas acceso empleados' },
   { name: 'Configuración de Clientes', path: '/clientes-configuracion', icon: Settings2, description: 'Configura la sincronización de clientes', keywords: 'lan red sincronizar estaciones' },
+  { name: 'Actualizaciones', path: '/actualizaciones', icon: ArrowUpToLine, description: 'Busca e instala nuevas versiones del sistema', keywords: 'actualizar version versión mantenimiento reiniciar respaldo' },
 ]
 
 export function searchableText(value) {
