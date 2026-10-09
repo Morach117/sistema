@@ -4,11 +4,39 @@ import {
   buildReceptionSummary,
   calculateCost,
   calculatePresentation,
+  calculatePresentationCost,
+  capturedPieceCost,
   priceComparison,
   validateReceptionItems,
 } from './receptionCalculations.js'
 
 describe('reception calculations', () => {
+  it('calculates box cost from the net piece cost without compounding when the box changes', () => {
+    expect(calculatePresentationCost({ es_paquete: 1, piezas_por_paquete: 12 }, 10)).toEqual({ costoPorPieza: 10, costoPresentacion: 120, unidad: 'caja' })
+    expect(calculatePresentationCost({ es_paquete: 1, piezas_por_paquete: 6 }, 10).costoPresentacion).toBe(60)
+    expect(calculatePresentationCost({ es_paquete: 0, piezas_por_paquete: 12 }, 10)).toEqual({ costoPorPieza: 10, costoPresentacion: 10, unidad: 'pieza' })
+  })
+
+  it('applies tax and discount once before calculating the box cost', () => {
+    const item = { es_paquete: 1, piezas_por_paquete: 12, costo_unitario: 10, costo_incluye_iva: 1, iva_tasa: 0.16, aplica_descuento: 1 }
+    const cost = calculateCost(item, { proveedor: 'TONY' })
+    expect(calculatePresentationCost(item, cost.costoFinal).costoPresentacion).toBe(114)
+    expect(item.costo_unitario).toBe(10)
+    expect(() => calculatePresentationCost({ es_paquete: 1, piezas_por_paquete: 0 }, 10)).toThrow(/caja/)
+  })
+
+  it('totals piece quantities and box quantities using the same piece cost', () => {
+    const base = { clave_sicar: 'A', proveedor: 'SINDESC', costo_unitario: 10, costo_es_por_pieza: 1 }
+    expect(buildReceptionSummary([{ ...base, cantidad: 24, es_paquete: 1, piezas_por_paquete: 12 }])).toMatchObject({ cajas: 2, costoTotal: 240 })
+    expect(buildReceptionSummary([{ ...base, cantidad: 3, es_paquete: 0 }])).toMatchObject({ piezas: 3, costoTotal: 30 })
+    expect(buildReceptionSummary([{ ...base, costo_unitario: 120, costo_es_por_pieza: null, cantidad: 24, es_paquete: 1, piezas_por_paquete: 12 }])).toMatchObject({ cajas: 2, costoTotal: 240 })
+  })
+
+  it('converts legacy box costs for display while keeping new piece costs intact', () => {
+    expect(capturedPieceCost({ costo_unitario: 120, es_paquete: 1, piezas_por_paquete: 12 })).toBe(10)
+    expect(capturedPieceCost({ costo_unitario: 10, es_paquete: 1, piezas_por_paquete: 12, costo_es_por_pieza: 1 })).toBe(10)
+    expect(capturedPieceCost({ costo_unitario: 10, es_paquete: 0, piezas_por_paquete: 12 })).toBe(10)
+  })
   it('keeps missing SICAR and blank physical count as non-blocking review', () => {
     const issues = validateReceptionItems([{ id: 1, cantidad: 10, costo_unitario: 5, existencia_lapiz: 0 }])
 

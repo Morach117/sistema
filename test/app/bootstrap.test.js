@@ -54,6 +54,10 @@ test('adds a request ID and does not disclose Express', async () => {
   assert.equal(response.status, 404);
   assert.match(response.headers['x-request-id'], /^[0-9a-f-]{36}$/i);
   assert.equal(response.headers['x-powered-by'], undefined);
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(response.headers['referrer-policy'], 'same-origin');
+  assert.equal(response.headers['cache-control'], 'no-store');
 });
 
 test('adds a request ID to CORS preflight responses', async () => {

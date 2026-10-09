@@ -2,6 +2,17 @@ const TOKEN_KEY = 'token'
 const USER_KEY = 'user'
 const sessionListeners = new Set()
 
+function onStorageChanged(event) {
+  if (event.key !== null && event.key !== TOKEN_KEY && event.key !== USER_KEY) return
+  // localStorage is shared by tabs of the same origin; sessionStorage is not.
+  try {
+    if (event.storageArea && event.storageArea !== window.localStorage) return
+  } catch {
+    return
+  }
+  notifySessionChanged()
+}
+
 function isValidUser(user) {
   return user
     && typeof user === 'object'
@@ -54,6 +65,14 @@ export function clearSession() {
 }
 
 export function subscribeSession(listener) {
+  if (sessionListeners.size === 0 && typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorageChanged)
+  }
   sessionListeners.add(listener)
-  return () => sessionListeners.delete(listener)
+  return () => {
+    sessionListeners.delete(listener)
+    if (sessionListeners.size === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorageChanged)
+    }
+  }
 }

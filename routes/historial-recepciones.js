@@ -201,6 +201,7 @@ function buildHistoryItemsPayload(items, folio) {
       aplica_descuento_manual: item.aplica_descuento_manual != null ? item.aplica_descuento_manual : null,
       revision_pendiente: item.revision_pendiente,
       costo_unitario: Number.parseFloat(item.costo_unitario) || 0,
+      costo_es_por_pieza: item.costo_es_por_pieza ?? null,
       costo_sistema_actual: item.costo_bd != null ? Number.parseFloat(item.costo_bd) : 0,
       precio_venta_sistema: item.venta_bd != null ? Number.parseFloat(item.venta_bd) : 0
     };

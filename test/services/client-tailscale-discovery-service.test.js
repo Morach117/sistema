@@ -31,6 +31,8 @@ test('recognizes only Tailscale CGNAT addresses as private branch-network endpoi
   assert.equal(isTailscaleAddress('100.127.255.254'), true);
   assert.equal(isTailscaleAddress('100.128.0.1'), false);
   assert.equal(isTailscaleAddress('203.0.113.20'), false);
+  assert.equal(isTailscaleAddress('100.064.0.1'), false);
+  assert.equal(isTailscaleAddress('100.90.010.4'), false);
 });
 
 test('reads online Tailscale peers without using a public hostname or address', () => {
@@ -51,7 +53,8 @@ test('discovers a signed central through the private branch network and never ex
       central_public_key: central.publicKey,
     }),
     listPeers: async () => [{ address: '100.90.10.4', name: 'central.tailnet.ts.net' }],
-    fetchFn: async (url) => {
+    fetchFn: async (url, options) => {
+      assert.equal(options.redirect, 'error');
       requestedUrl = url;
       return { ok: true, async json() { return announcement(central); } };
     },
@@ -76,6 +79,17 @@ test('discovers a signed central through the private branch network and never ex
   }]);
 });
 
+test('does not inspect peers with IPv4 aliases that URL parsing would reinterpret', async () => {
+  let calls = 0;
+  const service = createTailscaleDiscoveryService({
+    getConfiguration: async () => ({ rol_nodo: 'sucursal' }),
+    listPeers: async () => [{ address: '100.064.0.1' }],
+    fetchFn: async () => { calls += 1; assert.fail('invalid peer must not reach the network'); },
+  });
+  await assert.rejects(service.discover(), /Central.*red privada/i);
+  assert.equal(calls, 0);
+});
+
 test('ignores a signed Central whose pinned identity does not match this branch', async () => {
   const expected = generateCentralIdentity();
   const other = generateCentralIdentity();
@@ -91,5 +105,24 @@ test('ignores a signed Central whose pinned identity does not match this branch'
   });
 
   await assert.rejects(service.discover(), /Central.*red privada/i);
+  assert.deepEqual(service.listCandidates(), []);
+});
+
+test('expires a disconnected Tailscale Central from the candidate list', async () => {
+  const central = generateCentralIdentity();
+  let currentTime = NOW;
+  let online = true;
+  const service = createTailscaleDiscoveryService({
+    getConfiguration: async () => ({ rol_nodo: 'sucursal' }),
+    listPeers: async () => online ? [{ address: '100.90.10.4' }] : [],
+    fetchFn: async () => ({ ok: true, async json() { return announcement(central); } }),
+    now: () => currentTime,
+    candidateTtlMs: 15_000,
+  });
+  await service.refresh();
+  assert.equal(service.listCandidates().length, 1);
+  online = false;
+  currentTime += 15_001;
+  await service.refresh();
   assert.deepEqual(service.listCandidates(), []);
 });

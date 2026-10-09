@@ -39,6 +39,7 @@ function createReadinessProbe(check, cacheMs) {
 function createApp({
   corsOrigins = [],
   environment = process.env.NODE_ENV || 'development',
+  jwtSecret = process.env.JWT_SECRET,
   frontendDistPath = path.join(__dirname, 'frontend', 'dist'),
   developmentPublicPath,
   clientSyncService,
@@ -53,6 +54,8 @@ function createApp({
   readinessCacheMs = 5000,
 } = {}) {
   const app = express();
+  // Use the validated secret for this server, including upgraded installations.
+  app.locals.jwtSecret = jwtSecret;
   const allowedOrigins = new Set(corsOrigins);
   const readinessProbe = createReadinessProbe(readinessCheck, readinessCacheMs);
   const updates = systemUpdateService || require('./services/system-update-service').createSystemUpdateService({ apiPort });
@@ -60,6 +63,15 @@ function createApp({
 
   app.disable('x-powered-by');
   app.use(requestContext);
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
   app.use(cors({
     origin(origin, callback) {
       callback(null, !origin || allowedOrigins.has(origin));

@@ -157,6 +157,7 @@ async function startServer({
     const httpServer = createAppFn({
       corsOrigins: config.corsOrigins,
       environment: config.env,
+      jwtSecret: config.jwtSecret,
       clientSyncService: createdNetworkServices.clientSyncService,
       clientDiscoveryService: createdNetworkServices.clientDiscoveryService,
       clientRemoteDiscoveryService: createdNetworkServices.clientRemoteDiscoveryService,

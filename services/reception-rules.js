@@ -132,6 +132,8 @@ function calculateCost({
   iva_tasa,
   costoIncluyeIva,
   costo_incluye_iva,
+  costoEsPorPieza,
+  costo_es_por_pieza,
   aplicaDescuento,
   aplica_descuento,
   aplicaDescuentoManual,
@@ -177,7 +179,7 @@ function calculateCost({
   let costoPorPieza = costoFinal;
   try {
     const presentation = calculatePresentation({ cantidad: 1, esPaquete, piezasPorPaquete });
-    if (presentation.esPaquete && presentation.piezasPorPaquete > 1) {
+    if (presentation.esPaquete && presentation.piezasPorPaquete > 1 && !truthyFlag(costoEsPorPieza ?? costo_es_por_pieza)) {
       costoPorPieza = round(costoFinal / presentation.piezasPorPaquete);
     }
   } catch {
@@ -262,6 +264,7 @@ function buildReceptionSummary(items) {
 
     summary.costoTotal += calculateCost({
       costoUnitario: item?.costo_unitario,
+      costoEsPorPieza: item?.costo_es_por_pieza,
       proveedor: item?.proveedor,
       aplicaIva: item?.aplica_iva,
       ivaTasa: item?.iva_tasa,
@@ -271,7 +274,7 @@ function buildReceptionSummary(items) {
       source: item?.source,
       esPaquete: item?.es_paquete,
       piezasPorPaquete: item?.piezas_por_paquete
-    }).costoFinal;
+    }).costoPorPieza * numeric(item?.cantidad);
   }
 
   summary.cajas = round(summary.cajas);

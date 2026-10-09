@@ -218,7 +218,7 @@ test('reimporting a pending XML updates only invoice fields and preserves physic
   assert.equal(response.status, 200, response.text);
   const itemUpdate = writes.find(([sql]) => /UPDATE historial_items SET/.test(sql));
   assert.ok(itemUpdate, 'expected item update');
-  assert.match(itemUpdate[0], /descripcion_original=\?, cantidad=\?, costo_unitario=\?, aplica_iva=\?, iva_tasa=\?, costo_incluye_iva=\?, aplica_descuento=\? WHERE id=\?/);
+  assert.match(itemUpdate[0], /descripcion_original=\?, cantidad=\?, costo_unitario=\?, aplica_iva=\?, iva_tasa=\?, costo_incluye_iva=\?, aplica_descuento=\?, costo_es_por_pieza=1 WHERE id=\?/);
   assert.doesNotMatch(itemUpdate[0], /existencia_lapiz|aplica_descuento_manual|es_paquete|piezas_por_paquete/);
   assert.deepEqual(itemUpdate[1], ['Producto XML', 2, 11.6, 0, 0.16, 1, 1, 77]);
   assert.deepEqual(events.slice(-2), ['commit', 'release']);
@@ -355,7 +355,7 @@ test('new XML items persist detected IVA and concept discount flags', async () =
   assert.equal(response.status, 200, response.text);
   const itemInsert = writes.find(([sql]) => /INSERT INTO historial_items/.test(sql));
   assert.ok(itemInsert, `missing inserted item write: ${JSON.stringify(writes)}`);
-  assert.match(itemInsert[0], /aplica_iva, iva_tasa, costo_incluye_iva, aplica_descuento\) VALUES \(\?, \?, \?, \?, \?, 0, 0, 1, \?, \?, \?, \?\)/);
+  assert.match(itemInsert[0], /aplica_iva, iva_tasa, costo_incluye_iva, aplica_descuento, costo_es_por_pieza\) VALUES \(\?, \?, \?, \?, \?, 0, 0, 1, \?, \?, \?, \?, 1\)/);
   assert.deepEqual(itemInsert[1], [33, 'SKU-9', 'Nuevo', 4, 29, 0, 0.16, 1, 1]);
 });
 
@@ -482,3 +482,37 @@ test('persisted XML cost stays IVA-included after reload instead of being taxed 
     }
   );
 });
+
+for (const existing of [false, true]) {
+  test(`CSV ${existing ? 'replacement' : 'new item'} persists an explicit per-piece cost without changing its amount`, async () => {
+    const writes = [];
+    const connection = {
+      async beginTransaction() {},
+      async execute(sql, params) {
+        const normalized = sql.replace(/\s+/g, ' ').trim();
+        if (/SELECT id, estado FROM historial_remisiones/.test(normalized)) return [[{ id: 20, estado: 'PENDIENTE' }], []];
+        if (/UPDATE historial_remisiones/.test(normalized)) return [{ affectedRows: 1 }, []];
+        if (/SELECT id FROM historial_items/.test(normalized)) return [existing ? [{ id: 77 }] : [], []];
+        if (/^(?:INSERT INTO|UPDATE) historial_items/.test(normalized)) { writes.push({ sql: normalized, params }); return [{ affectedRows: 1, insertId: 77 }, []]; }
+        assert.fail(`unexpected SQL: ${normalized}`);
+      },
+      async commit() {},
+      async rollback() {},
+      release() {},
+    };
+    const app = express();
+    app.use('/api/recepciones', loadRouterWithDatabase({ async getConnection() { return connection; } }));
+    const token = jwt.sign({ id: 1, rol: 'admin', permisos: ['recepciones'] }, jwtSecret);
+    const response = await request(app).post('/api/recepciones/upload').set('Authorization', `Bearer ${token}`)
+      .attach('archivo_factura', Buffer.from('REMISION,CODIGO,DESCRIPCION,CANTIDAD,COSTO\nR-20,PROV-20,Cuaderno,12,10\n'), { filename: 'unit-cost.csv', contentType: 'text/csv' });
+    assert.equal(response.status, 200, response.text);
+    assert.equal(writes.length, 1);
+    if (existing) {
+      assert.match(writes[0].sql, /costo_unitario=\?, costo_es_por_pieza=1 WHERE id=\?/);
+      assert.equal(writes[0].params[2], 10);
+    } else {
+      assert.match(writes[0].sql, /costo_es_por_pieza\) VALUES \(\?, \?, \?, \?, \?, \?, 0, 1, 1, 1, 0, 1\)/);
+      assert.equal(writes[0].params[4], 10);
+    }
+  });
+}

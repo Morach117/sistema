@@ -1091,6 +1091,7 @@ describe('Configuración LAN de clientes', () => {
     expect(screen.queryByLabelText(/dirección ip|hostname|servidor manual/i)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('radio', { name: /Central Matriz.*disponible en tu red local/i }))
+    fireEvent.change(screen.getByLabelText(/2\. código de vínculo de la central/i), { target: { value: 'codigo-firmado' } })
     fireEvent.click(screen.getByRole('button', { name: /conectar con la central seleccionada/i }))
 
     await waitFor(() => expect(requests.some((request) => request.url === '/api/clientes-sync/emparejar')).toBe(true))
@@ -1098,7 +1099,7 @@ describe('Configuración LAN de clientes', () => {
     expect(bodyOf(pairing)).toEqual({
       nombre_sucursal: 'Sucursal Norte',
       central_fingerprint: 'a'.repeat(64),
-      automatico: true,
+      codigo_vinculo: 'codigo-firmado',
     })
     expect(requests.every((request) => request.url.startsWith('/api/'))).toBe(true)
   })

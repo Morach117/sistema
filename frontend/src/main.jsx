@@ -9,6 +9,7 @@ import './lib/api'
 import './index.css'
 import './styles/accessibility.css'
 import { applyPreferences, readPreferences } from './lib/accessibilityPreferences'
+import { synchronizeSessionCache } from './auth/sessionCache'
 
 // Apply workstation preferences to the sign-in screen as well as the workspace.
 applyPreferences(readPreferences())
@@ -21,6 +22,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+synchronizeSessionCache(queryClient)
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

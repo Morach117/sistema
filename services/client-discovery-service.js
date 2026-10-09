@@ -312,7 +312,7 @@ function createClientDiscoveryService({
     return startPromise;
   }
 
-  function discover({ linkCode, expectedCentralFingerprint, automatic = false } = {}) {
+  function discover({ linkCode, expectedCentralFingerprint, automatic = false, forceRefresh = false } = {}) {
     const selectedFingerprint = String(expectedCentralFingerprint || '').trim();
     if (!started) {
       return start().then(() => discover({
@@ -320,6 +320,17 @@ function createClientDiscoveryService({
         expectedCentralFingerprint: selectedFingerprint,
         automatic,
       }));
+    }
+    if (forceRefresh) {
+      lastCentral = null;
+      const refreshGeneration = lifecycleGeneration;
+      return Promise.resolve(getConfiguration()).then((loadedConfiguration) => {
+        if (stopped || refreshGeneration !== lifecycleGeneration) {
+          throw new Error('El descubrimiento LAN fue detenido.');
+        }
+        configuration = loadedConfiguration;
+        return discover({ linkCode, expectedCentralFingerprint: selectedFingerprint, automatic });
+      });
     }
     if (String(configuration?.rol_nodo || '').toLowerCase() !== 'sucursal') {
       return Promise.reject(new Error('Solo una sucursal puede buscar una central.'));

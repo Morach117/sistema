@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, LogOut, Menu, Package, Search, X } from 'lucide-react'
 import { canAccess } from '@/auth/permissions'
-import { clearSession, readSession } from '@/auth/session'
+import { clearSession } from '@/auth/session'
+import { useSession } from '@/auth/useSession'
 import AccessibilityMenu from '../AccessibilityMenu'
 import ThemeToggle from './ThemeToggle'
 import ModuleSearch from './ModuleSearch'
@@ -37,7 +38,7 @@ export default function AppShell({ children }) {
   const mobileNavigationTriggerRef = useRef(null)
   const mobileNavigationRef = useRef(null)
   const mobileNavigationWasOpen = useRef(false)
-  const user = readSession()?.user || {
+  const user = useSession()?.user || {
     nombre: 'Usuario',
     rol: 'empleado',
     permisos: [],

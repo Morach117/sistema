@@ -1,5 +1,6 @@
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { isIPv4 } = require('node:net');
 const fs = require('node:fs');
 const { verifyCentralFingerprint } = require('./client-identity-service');
 const { verifySignedEnvelope } = require('./client-sync-service');
@@ -8,8 +9,10 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_API_PORT = 3000;
 const DEFAULT_TIMEOUT_MS = 2_000;
 const MAX_PEERS = 64;
+const DEFAULT_CANDIDATE_TTL_MS = 15_000;
 
 function isTailscaleAddress(value) {
+  if (typeof value !== 'string' || !isIPv4(value)) return false;
   const parts = String(value || '').split('.');
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false;
   const octets = parts.map(Number);
@@ -61,20 +64,35 @@ function createTailscaleDiscoveryService({
   fetchFn = globalThis.fetch,
   apiPort = Number(process.env.PORT || DEFAULT_API_PORT),
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  candidateTtlMs = DEFAULT_CANDIDATE_TTL_MS,
   now = Date.now,
 } = {}) {
   const defaultPort = safePort(apiPort);
   if (typeof listPeers !== 'function' || typeof fetchFn !== 'function') throw new TypeError('Se requieren servicios de red válidos.');
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || !Number.isInteger(candidateTtlMs) || candidateTtlMs < 1) {
+    throw new TypeError('Los tiempos de descubrimiento no son válidos.');
+  }
   let lastCentral = null;
   const candidates = new Map();
 
+  function removeExpiredCandidates() {
+    const expiresBefore = now() - candidateTtlMs;
+    for (const [fingerprint, candidate] of candidates) {
+      if (candidate.seenAt < expiresBefore) candidates.delete(fingerprint);
+    }
+  }
+
   function remember({ name, fingerprint }) {
+    removeExpiredCandidates();
+    candidates.delete(fingerprint);
     candidates.set(fingerprint, { name, fingerprint, network: 'privada', seenAt: now() });
+    while (candidates.size > MAX_PEERS) candidates.delete(candidates.keys().next().value);
   }
 
   async function inspectPeer(peer, configuration) {
     if (!isTailscaleAddress(peer?.address)) return null;
     const response = await fetchFn(`http://${peer.address}:${defaultPort}/api/clientes-sync/anuncio`, {
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) return null;
@@ -107,7 +125,7 @@ function createTailscaleDiscoveryService({
   async function scan() {
     const configuration = await getConfiguration();
     if (String(configuration.rol_nodo || '').toLowerCase() !== 'sucursal') return [];
-    const peers = await listPeers();
+    const peers = (await listPeers()).filter((peer) => isTailscaleAddress(peer?.address)).slice(0, MAX_PEERS);
     const results = await Promise.allSettled(peers.map((peer) => inspectPeer(peer, configuration)));
     return results.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : []);
   }
@@ -126,7 +144,10 @@ function createTailscaleDiscoveryService({
     },
     getLastCentral: () => lastCentral && { ...lastCentral },
     listPeers: async () => (await listPeers()).filter((peer) => isTailscaleAddress(peer?.address)),
-    listCandidates: () => [...candidates.values()].sort((a, b) => b.seenAt - a.seenAt).map((candidate) => ({ ...candidate })),
+    listCandidates: () => {
+      removeExpiredCandidates();
+      return [...candidates.values()].sort((a, b) => b.seenAt - a.seenAt).map((candidate) => ({ ...candidate }));
+    },
     async start() {},
     async stop() { lastCentral = null; candidates.clear(); },
   };

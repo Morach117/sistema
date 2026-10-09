@@ -29,7 +29,7 @@ function createAuthRouter({
   database = pool,
   comparePassword = bcrypt.compare,
   signToken = jwt.sign,
-  jwtSecret = process.env.JWT_SECRET,
+  jwtSecret,
   loginLimiter = createLoginLimiter()
 } = {}) {
   const router = express.Router();
@@ -68,7 +68,8 @@ function createAuthRouter({
         rol: user.rol,
         permisos: permissionRows.map(({ modulo }) => modulo)
       };
-      const token = signToken(payload, jwtSecret, { expiresIn: '12h' });
+      const effectiveSecret = jwtSecret ?? req.app?.locals?.jwtSecret ?? process.env.JWT_SECRET;
+      const token = signToken(payload, effectiveSecret, { expiresIn: '12h' });
 
       try {
         await database.execute(

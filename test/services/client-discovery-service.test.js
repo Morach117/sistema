@@ -231,6 +231,54 @@ test('a branch sends discovery probes but never emits central announcements', as
   await service.stop();
 });
 
+test('forced discovery reloads the pinned identity after pairing and replaces a stale LAN endpoint', async () => {
+  const central = generateCentralIdentity();
+  const socket = new FakeSocket();
+  const currentTime = 1_786_723_200_000;
+  let configuration = { rol_nodo: 'sucursal', central_fingerprint: null, central_public_key: null };
+  const service = createClientDiscoveryService({
+    createSocket: () => socket,
+    getConfiguration: async () => ({ ...configuration }),
+    networkInterfaces: () => ({
+      Ethernet: [{ family: 'IPv4', internal: false, address: '10.20.30.8', netmask: '255.255.255.0' }],
+    }),
+    discoveryTimeoutMs: 1_000,
+    now: () => currentTime,
+  });
+  const envelope = signEnvelope({
+    privateKey: central.privateKey,
+    payload: {
+      version: 1,
+      type: 'clientes-central-announcement',
+      centralFingerprint: central.fingerprint,
+      centralPublicKey: central.publicKey,
+      apiPort: 4312,
+      issuedAt: currentTime,
+    },
+  });
+  const code = createLinkCode({
+    privateKey: central.privateKey,
+    centralFingerprint: central.fingerprint,
+    now: currentTime,
+  });
+  await service.start();
+  const initial = service.discover({ linkCode: code });
+  socket.emit('message', Buffer.from(JSON.stringify(envelope)), { address: '10.20.30.41' });
+  assert.equal((await initial).address, '10.20.30.41');
+
+  configuration = { rol_nodo: 'sucursal', central_fingerprint: central.fingerprint, central_public_key: central.publicKey };
+  let completed = false;
+  const retried = service.discover({ forceRefresh: true }).then((endpoint) => {
+    completed = true;
+    return endpoint;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(completed, false, 'forced discovery must not return the cached address');
+  socket.emit('message', Buffer.from(JSON.stringify(envelope)), { address: '10.20.30.42' });
+  assert.equal((await retried).address, '10.20.30.42');
+  await service.stop();
+});
+
 test('an unpaired branch accepts first discovery only when the announcement validates its link code', async () => {
   const central = generateCentralIdentity();
   const socket = new FakeSocket();

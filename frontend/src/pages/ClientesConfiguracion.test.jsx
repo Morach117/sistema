@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe('ClientesConfiguracion first use', () => {
-  it('lets the operator select a Central and connect without copying a code', async () => {
+  it('requires a Central authorization code before connecting the selected branch', async () => {
     const requests = []
     const status = {
       configuracionRequerida: false,
@@ -98,6 +98,8 @@ describe('ClientesConfiguracion first use', () => {
     expect(norte).toBeChecked()
     expect(screen.getByText(/1\. selecciona una central detectada/i)).toBeVisible()
     const connect = screen.getByRole('button', { name: /conectar con la central seleccionada/i })
+    expect(connect).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(/2\. código de vínculo de la central/i), { target: { value: '  authorized-link-code  ' } })
     expect(connect).toBeEnabled()
     expect(requests.filter((request) => request.method !== 'get')).toHaveLength(0)
     expect(screen.queryByText(/192\.168\.1\.20|matriz-host|must-not-leak/i)).not.toBeInTheDocument()
@@ -108,7 +110,7 @@ describe('ClientesConfiguracion first use', () => {
       expect(JSON.parse(pairingRequest.data)).toEqual({
         nombre_sucursal: 'Sucursal Centro',
         central_fingerprint: 'central-norte-fingerprint',
-        automatico: true,
+        codigo_vinculo: 'authorized-link-code',
       })
     })
   })
@@ -138,7 +140,7 @@ describe('ClientesConfiguracion first use', () => {
     expect(requests.some((request) => request.url === '/api/clientes-sync/emparejar')).toBe(false)
   })
 
-  it('keeps the selected Central immutable while automatic pairing is pending', async () => {
+  it('keeps the selected Central and authorization code immutable while pairing is pending', async () => {
     let releasePair
     const pendingPair = new Promise((resolve) => { releasePair = resolve })
     const status = {
@@ -165,11 +167,13 @@ describe('ClientesConfiguracion first use', () => {
     const matriz = await screen.findByRole('radio', { name: /Central Matriz.*disponible en tu red local/i })
     const norte = screen.getByRole('radio', { name: /Central Norte.*disponible en tu red local/i })
     fireEvent.click(matriz)
+    fireEvent.change(screen.getByLabelText(/2\. código de vínculo de la central/i), { target: { value: 'authorized-link-code' } })
     fireEvent.click(screen.getByRole('button', { name: /conectar con la central seleccionada/i }))
 
     await waitFor(() => {
       expect(matriz).toBeDisabled()
       expect(norte).toBeDisabled()
+      expect(screen.getByLabelText(/2\. código de vínculo de la central/i)).toBeDisabled()
     })
     releasePair(statusAdapter(status)({ url: '/api/clientes-sync/emparejar', method: 'post' }))
   })
@@ -196,12 +200,45 @@ describe('ClientesConfiguracion first use', () => {
 
     const central = await screen.findByRole('radio', { name: /Central Matriz.*disponible en tu red local/i })
     fireEvent.click(central)
+    fireEvent.change(screen.getByLabelText(/2\. código de vínculo de la central/i), { target: { value: 'authorized-link-code' } })
     fireEvent.click(screen.getByRole('button', { name: /conectar con la central seleccionada/i }))
 
     await waitFor(() => {
       expect(central).toBeDisabled()
     })
     releasePair(statusAdapter(status)({ url: '/api/clientes-sync/emparejar', method: 'post' }))
+  })
+
+  it('generates a temporary authorization code on the Central only when requested', async () => {
+    const requests = []
+    const status = {
+      configuracionRequerida: false,
+      sucursal: { nombre: 'Central Matriz', rol: 'central' },
+      centralVinculada: true,
+      pendientes: 0,
+      conflictos: 0,
+    }
+    renderPage(async (config) => {
+      requests.push(config)
+      return statusAdapter(config.url === '/api/clientes-sync/codigo-vinculo' ? { code: 'signed-temporary-code' } : status)(config)
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /generar código de vínculo/i }))
+    expect(await screen.findByLabelText(/^código de vínculo$/i)).toHaveValue('signed-temporary-code')
+    expect(requests.filter((entry) => entry.url === '/api/clientes-sync/codigo-vinculo')).toHaveLength(1)
+    expect(requests.find((entry) => entry.url === '/api/clientes-sync/codigo-vinculo').method).toBe('post')
+  })
+
+  it('keeps existing branch links and explains automatic reconnection', async () => {
+    renderPage(statusAdapter({
+      configuracionRequerida: false,
+      sucursal: { nombre: 'Sucursal Centro', rol: 'sucursal' },
+      centralVinculada: true,
+      centralesDetectadas: [],
+    }))
+    expect(await screen.findByText(/la sincronización y la reconexión se realizan automáticamente/i)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /conectar con la central seleccionada/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/2\. código de vínculo de la central/i)).not.toBeInTheDocument()
   })
 
   it('shows a first-use Central or Sucursal choice when setup is required', async () => {

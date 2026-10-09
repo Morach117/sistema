@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/dialog'
 import EmptyState from '@/components/ui/EmptyState'
 import LoadingState from '@/components/ui/LoadingState'
-import { buildReceptionSummary, displayNumber } from '@/features/recepciones/receptionCalculations'
+import { buildReceptionSummary, capturedPieceCost, displayNumber } from '@/features/recepciones/receptionCalculations'
 import { useReceptionEditor } from '@/features/recepciones/useReceptionEditor'
 import '@/styles/operations.css'
 
@@ -126,7 +126,9 @@ function HistoryDetail({ detail, detailId, onClose }) {
     proveedor: detail?.proveedor,
     cantidad: editor.getDraftField(item.id, 'cantidad', item.cant ?? item.cantidad ?? 0),
     cant: editor.getDraftField(item.id, 'cantidad', item.cant ?? item.cantidad ?? 0),
-    costo_unitario: editor.getDraftField(item.id, 'costo_unitario', item.costo_unitario ?? item.costo ?? 0),
+    costo_unitario: editor.getDraftField(item.id, 'costo_unitario', capturedPieceCost(item)),
+    // The editor and its summary both work with the normalized piece cost.
+    costo_es_por_pieza: 1,
     clave_final: editor.getDraftField(item.id, 'clave_final', item.clave_final || item.clave_sicar || ''),
     existencia_lapiz: editor.getDraftField(item.id, 'existencia_lapiz', item.existencia_lapiz ?? 0),
     es_paquete: editor.getDraftField(item.id, 'es_paquete', item.es_paquete ?? 0),
@@ -273,7 +275,7 @@ function HistoryDetail({ detail, detailId, onClose }) {
                 />
               </label>
               <label className="text-xs font-semibold text-muted-foreground">
-                Costo de {item.desc}
+                Costo por pieza de {item.desc}
                 <input
                   type="number"
                   step="0.01"

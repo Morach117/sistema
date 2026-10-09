@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import '@testing-library/jest-dom/vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { clearSession, readSession } from '@/auth/session'
+import { clearSession, readSession, saveSession } from '@/auth/session'
 import api from '@/lib/api'
 import Login from './Login'
 
@@ -15,8 +15,55 @@ afterEach(() => {
 })
 
 function renderLogin() {
-  render(<MemoryRouter initialEntries={['/login']}><Routes><Route path="/login" element={<Login />} /><Route path="/dashboard" element={<h1>Operación abierta</h1>} /></Routes></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/login']}><Routes><Route path="/login" element={<Login />} /><Route path="/dashboard" element={<h1>Operación abierta</h1>} /><Route path="/bodega" element={<h1>Bodega abierta</h1>} /></Routes></MemoryRouter>)
 }
+
+it('restores a session stored by another tab when opening the login address', async () => {
+  const user = { id: 1, usuario: 'ana', nombre: 'Ana', rol: 'admin', permisos: [] }
+  localStorage.setItem('token', 'shared-token')
+  localStorage.setItem('user', JSON.stringify(user))
+
+  renderLogin()
+
+  expect(await screen.findByRole('heading', { name: 'Operación abierta' })).toBeInTheDocument()
+  expect(api.post).not.toHaveBeenCalled()
+  expect(readSession()).toEqual({ token: 'shared-token', user })
+})
+
+it('restores an employee directly to the first permitted module', async () => {
+  saveSession({
+    token: 'shared-token',
+    user: { id: 7, usuario: 'empleado', nombre: 'Empleado', rol: 'empleado', permisos: ['bodega'] },
+  })
+
+  renderLogin()
+
+  expect(await screen.findByRole('heading', { name: 'Bodega abierta' })).toBeInTheDocument()
+  expect(api.post).not.toHaveBeenCalled()
+})
+
+it('continues from a mounted login page after signing in in another tab', async () => {
+  renderLogin()
+  const user = { id: 1, usuario: 'ana', nombre: 'Ana', rol: 'admin', permisos: [] }
+  localStorage.setItem('token', 'shared-token')
+  localStorage.setItem('user', JSON.stringify(user))
+
+  fireEvent(window, new StorageEvent('storage', { key: 'user', storageArea: localStorage }))
+
+  expect(await screen.findByRole('heading', { name: 'Operación abierta' })).toBeInTheDocument()
+  expect(api.post).not.toHaveBeenCalled()
+})
+
+it('does not redirect endlessly for an employee without any module permissions', () => {
+  saveSession({
+    token: 'shared-token',
+    user: { id: 7, usuario: 'empleado', nombre: 'Empleado', rol: 'empleado', permisos: [] },
+  })
+
+  renderLogin()
+
+  expect(screen.getByRole('button', { name: /iniciar sesión/i })).toBeInTheDocument()
+})
 
 it('lets the user reveal and hide a password without changing the credentials sent', async () => {
   const user = { id: 1, usuario: 'ana', nombre: 'Ana', rol: 'admin', permisos: [] }

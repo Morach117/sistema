@@ -12,6 +12,8 @@ const {
   ClientSyncError,
   createClientSyncService,
   createSqlSyncStore,
+  isPrivateLanAddress,
+  isTailscaleAddress,
   signEnvelope,
   verifySignedEnvelope,
 } = require('../../services/client-sync-service');
@@ -572,7 +574,7 @@ test('an unpaired branch discovers by link code, signs activation, and pins only
   assert.equal(JSON.stringify(store.state.configuration).includes(endpoint.address), false);
 });
 
-test('an unpaired branch can connect to its selected LAN central without copying a code', async () => {
+test('an unpaired branch cannot bypass the pairing code using an automatic flag', async () => {
   const central = generateCentralIdentity();
   const branch = generateBranchIdentity();
   const store = createMemoryStore({
@@ -586,68 +588,28 @@ test('an unpaired branch can connect to its selected LAN central without copying
       sucursal_credential: null,
     },
   });
-  const endpoint = {
-    address: '192.168.90.10',
-    port: 4312,
-    centralFingerprint: central.fingerprint,
-    centralPublicKey: central.publicKey,
-  };
   const sync = createClientSyncService({
     store,
     now: () => NOW,
     createUuid: () => '06b02906-e22e-43bf-ab7d-b85211f4ec66',
     discoveryService: {
       getLastCentral: () => null,
-      async discover(input) {
-        assert.deepEqual(input, { automatic: true, expectedCentralFingerprint: central.fingerprint });
-        return endpoint;
-      },
+      async discover() { assert.fail('initial pairing requires a code before discovery'); },
     },
-    async transport(receivedEndpoint, envelope) {
-      assert.deepEqual(receivedEndpoint, endpoint);
-      const requestPayload = verifySignedEnvelope({
-        envelope,
-        publicKey: branch.publicKey,
-        expectedType: 'clientes-link-request',
-        now: NOW,
-      });
-      assert.equal(requestPayload.automatic, true);
-      assert.equal(Object.hasOwn(requestPayload, 'linkCode'), false);
-      const credential = issueBranchCredential({
-        privateKey: central.privateKey,
-        centralFingerprint: central.fingerprint,
-        branchId: BRANCH_ID,
-        branchPublicKey: branch.publicKey,
-        now: NOW,
-      });
-      return signEnvelope({
-        privateKey: central.privateKey,
-        payload: {
-          version: 1,
-          type: 'clientes-link-response',
-          requestId: requestPayload.requestId,
-          issuedAt: NOW,
-          branchId: BRANCH_ID,
-          centralId: 'dd26d267-52e7-4b90-b1ee-c53289448be0',
-          centralName: 'Central Clientes',
-          centralFingerprint: central.fingerprint,
-          credential,
-        },
-      });
-    },
+    async transport() { assert.fail('unauthorized pairing must not send data'); },
   });
 
-  await sync.pairWithCentral({
+  await assert.rejects(sync.pairWithCentral({
     automatic: true,
     branchName: 'Sucursal Norte',
     expectedCentralFingerprint: central.fingerprint,
-  });
+  }), /c[oó]digo.*v[ií]nculo/i);
 
-  assert.equal(store.state.configuration.central_fingerprint, central.fingerprint);
-  assert.ok(store.state.configuration.sucursal_credential);
+  assert.equal(store.state.configuration.central_fingerprint, null);
+  assert.equal(store.state.configuration.sucursal_credential, null);
 });
 
-test('automatically links and syncs a branch through Tailscale when its Central is available', async () => {
+test('background sync keeps an unpaired branch pending until an operator authorizes its Central', async () => {
   const central = generateCentralIdentity();
   const branch = generateBranchIdentity();
   const store = createMemoryStore({
@@ -663,84 +625,27 @@ test('automatically links and syncs a branch through Tailscale when its Central 
       ultimo_cursor_recibido: 0,
     },
   });
-  const endpoint = {
-    address: '100.90.10.4',
-    port: 4312,
-    network: 'tailscale',
-    centralFingerprint: central.fingerprint,
-    centralPublicKey: central.publicKey,
-  };
-  let discoveredEndpoint = null;
   const sync = createClientSyncService({
     store,
     now: () => NOW,
     createUuid: () => '06b02906-e22e-43bf-ab7d-b85211f4ec66',
     discoveryService: {
       getLastCentral: () => null,
-      async discover() { assert.fail('the remote private network must be preferred for automatic linking'); },
+      async discover() { assert.fail('background sync must not choose a Central for an unpaired branch'); },
     },
     remoteDiscoveryService: {
-      getLastCentral: () => discoveredEndpoint,
-      async discover(input) {
-        assert.deepEqual(input, { automatic: true });
-        discoveredEndpoint = endpoint;
-        return endpoint;
-      },
+      getLastCentral: () => null,
+      async discover() { assert.fail('background sync must not choose a Tailscale Central for an unpaired branch'); },
     },
-    async transport(receivedEndpoint, envelope, path) {
-      assert.deepEqual(receivedEndpoint, endpoint);
-      if (path === '/api/clientes-sync/vincular') {
-        const requestPayload = verifySignedEnvelope({ envelope, publicKey: branch.publicKey, expectedType: 'clientes-link-request', now: NOW });
-        assert.equal(requestPayload.automatic, true);
-        const credential = issueBranchCredential({
-          privateKey: central.privateKey,
-          centralFingerprint: central.fingerprint,
-          branchId: BRANCH_ID,
-          branchPublicKey: branch.publicKey,
-          now: NOW,
-        });
-        return signEnvelope({
-          privateKey: central.privateKey,
-          payload: {
-            version: 1,
-            type: 'clientes-link-response',
-            requestId: requestPayload.requestId,
-            issuedAt: NOW,
-            branchId: BRANCH_ID,
-            centralId: 'dd26d267-52e7-4b90-b1ee-c53289448be0',
-            centralName: 'Central Matriz',
-            centralFingerprint: central.fingerprint,
-            credential,
-          },
-        });
-      }
-      const requestPayload = verifySignedEnvelope({ envelope, publicKey: branch.publicKey, expectedType: 'clientes-sync-request', now: NOW });
-      return signEnvelope({
-        privateKey: central.privateKey,
-        payload: {
-          version: 1,
-          type: 'clientes-sync-response',
-          requestId: requestPayload.requestId,
-          issuedAt: NOW,
-          branchId: BRANCH_ID,
-          centralFingerprint: central.fingerprint,
-          acknowledgedOperationIds: [],
-          operations: [],
-          nextCursor: 0,
-          credential: store.state.configuration.sucursal_credential,
-        },
-      });
-    },
+    async transport() { assert.fail('unpaired background sync must not send data'); },
   });
 
   assert.deepEqual(await sync.syncOnce(), {
-    status: 'synchronized',
-    sent: 0,
-    received: 0,
-    conflicts: 0,
+    status: 'unpaired',
     pending: 0,
   });
-  assert.equal(store.state.configuration.central_fingerprint, central.fingerprint);
+  assert.equal(store.state.configuration.central_fingerprint, null);
+  assert.equal(store.state.configuration.sucursal_credential, null);
 });
 
 test('links a branch only with its signed request and rotates a central-signed credential without storing its endpoint', async () => {
@@ -783,7 +688,7 @@ test('links a branch only with its signed request and rotates a central-signed c
   await assert.rejects(sync.linkBranch({ envelope: unsigned }), /firma|firmada/i);
 });
 
-test('links a branch from a signed automatic LAN request without requiring a copied code', async () => {
+test('rejects a self-signed automatic LAN enrollment without a Central-issued code', async () => {
   const central = generateCentralIdentity();
   const branch = generateBranchIdentity();
   const store = createMemoryStore({ configuration: centralConfig(central) });
@@ -793,16 +698,12 @@ test('links a branch from a signed automatic LAN request without requiring a cop
     createUuid: () => 'd4d94f5a-6170-41e2-9880-21c90bed5a08',
   });
 
-  const response = await sync.linkBranch({ envelope: linkRequest({ central, branch, automatic: true }) });
-  const payload = verifySignedEnvelope({
-    envelope: response,
-    publicKey: central.publicKey,
-    expectedType: 'clientes-link-response',
-    now: NOW,
-  });
-
-  assert.equal(payload.branchId, BRANCH_ID);
-  assert.equal(store.state.savedBranches.length, 1);
+  await assert.rejects(
+    sync.linkBranch({ envelope: linkRequest({ central, branch, automatic: true }) }),
+    (error) => error.status === 401 && /c[oó]digo.*v[ií]nculo/i.test(error.message)
+  );
+  assert.equal(store.state.savedBranches.length, 0);
+  assert.equal(store.state.branches.size, 0);
 });
 
 test('does not let a valid link code replace the key of an existing branch UUID', async () => {
@@ -834,6 +735,57 @@ test('does not let a valid link code replace the key of an existing branch UUID'
     /sucursal.*inactiva|reactiv|administrador/i
   );
   assert.equal(store.state.branches.get(BRANCH_ID).activo, false);
+});
+
+test('replaying enrollment after synchronization cannot replace the current branch credential', async () => {
+  const fixture = linkedCentralFixture();
+  const capturedEnrollment = linkRequest(fixture);
+  await fixture.sync.linkBranch({ envelope: capturedEnrollment });
+  const synchronized = verifySignedEnvelope({
+    envelope: await fixture.sync.acceptSync({
+      envelope: signedSyncRequest({ ...fixture, operations: [] }),
+    }),
+    publicKey: fixture.central.publicKey,
+    expectedType: 'clientes-sync-response',
+    now: NOW,
+  });
+  assert.notEqual(synchronized.credential, fixture.credential);
+  const replayed = verifySignedEnvelope({
+    envelope: await fixture.sync.linkBranch({ envelope: capturedEnrollment }),
+    publicKey: fixture.central.publicKey,
+    expectedType: 'clientes-link-response',
+    now: NOW,
+  });
+  assert.equal(replayed.credential, synchronized.credential);
+  assert.equal(fixture.store.state.branches.get(BRANCH_ID).credential, synchronized.credential);
+  const next = await fixture.sync.acceptSync({
+    envelope: signedSyncRequest({ ...fixture, credential: synchronized.credential, operations: [operation()] }),
+  });
+  assert.equal(next.payload.acknowledgedOperationIds[0], REMOTE_OPERATION_ID);
+});
+
+test('authorized pairing renews an expired credential for the same active branch identity', async () => {
+  const fixture = linkedCentralFixture();
+  const expired = issueBranchCredential({
+    privateKey: fixture.central.privateKey,
+    centralFingerprint: fixture.central.fingerprint,
+    branchId: BRANCH_ID,
+    branchPublicKey: fixture.branch.publicKey,
+    now: NOW - 2_000,
+    ttlMs: 1_000,
+  });
+  fixture.store.state.branches.get(BRANCH_ID).credential = expired;
+  const renewed = await fixture.sync.linkBranch({ envelope: linkRequest(fixture) });
+  assert.notEqual(renewed.payload.credential, expired);
+  assert.equal(renewed.payload.credential, fixture.store.state.branches.get(BRANCH_ID).credential);
+  verifyBranchCredential({
+    credential: renewed.payload.credential,
+    centralPublicKey: fixture.central.publicKey,
+    expectedCentralFingerprint: fixture.central.fingerprint,
+    expectedBranchId: BRANCH_ID,
+    branchPublicKey: fixture.branch.publicKey,
+    now: NOW,
+  });
 });
 
 test('pairing rechecks a branch under transaction lock and cannot undo concurrent deactivation', async () => {
@@ -1376,6 +1328,48 @@ test('keeps every pending operation untouched when a branch cannot discover its 
   assert.equal(store.state.syncStates.length, 0);
 });
 
+test('rediscovers a moved Tailscale Central after a lost response and retries its outbox exactly once', async () => {
+  const fixture = linkedCentralFixture();
+  const pending = operation({ id: LOCAL_OPERATION_ID, cursorLocal: 1, estado: 'pendiente' });
+  const store = createMemoryStore({
+    configuration: branchConfig(fixture),
+    operations: [pending],
+  });
+  const stale = { address: '100.90.10.4', port: 4312, centralFingerprint: fixture.central.fingerprint };
+  const current = { ...stale, address: '100.90.10.5' };
+  let discoveries = 0;
+  let attempts = 0;
+  const sync = createClientSyncService({
+    store,
+    now: () => NOW,
+    remoteDiscoveryService: {
+      getLastCentral: () => stale,
+      async discover(options) {
+        assert.deepEqual(options, { forceRefresh: true });
+        discoveries += 1;
+        return current;
+      },
+    },
+    async transport(endpoint, envelope) {
+      attempts += 1;
+      assert.deepEqual(endpoint, attempts === 1 ? stale : current);
+      const response = await fixture.sync.acceptSync({ envelope });
+      if (attempts === 1) throw new Error('connection lost after Central accepted the operation');
+      return response;
+    },
+  });
+
+  await assert.rejects(sync.syncOnce(), /connection lost/i);
+  assert.equal(store.state.operations.get(LOCAL_OPERATION_ID).estado, 'pendiente');
+  assert.equal(store.state.syncStates.length, 0);
+  const result = await sync.syncOnce();
+  assert.equal(result.status, 'synchronized');
+  assert.equal(result.pending, 0);
+  assert.equal(discoveries, 1);
+  assert.equal(fixture.store.state.operations.size, 1);
+  assert.equal(fixture.store.state.entities.size, 1);
+});
+
 test('rejects a discovered endpoint outside private LAN ranges before calling transport', async () => {
   const central = generateCentralIdentity();
   const branch = generateBranchIdentity();
@@ -1407,6 +1401,18 @@ test('rejects a discovered endpoint outside private LAN ranges before calling tr
   assert.equal(transportCalled, false);
 });
 
+test('accepts only canonical private IPv4 addresses so URL octal parsing cannot escape the network boundary', () => {
+  for (const address of ['10.1.2.3', '192.168.1.20', '172.16.1.2', '127.0.0.1']) {
+    assert.equal(isPrivateLanAddress(address), true, address);
+  }
+  for (const address of ['010.1.2.3', '0172.16.1.2', '192.168.001.20', '2130706433', '0x7f.0.0.1']) {
+    assert.equal(isPrivateLanAddress(address), false, address);
+  }
+  assert.equal(isTailscaleAddress('100.64.0.1'), true);
+  assert.equal(isTailscaleAddress('100.064.0.1'), false);
+  assert.equal(isTailscaleAddress('100.90.010.4'), false);
+});
+
 test('aborts an unresponsive central transport within the configured deadline', async () => {
   const central = generateCentralIdentity();
   const branch = generateBranchIdentity();
@@ -1430,6 +1436,7 @@ test('aborts an unresponsive central transport within the configured deadline', 
       }),
     },
     fetchFn: async (_url, options) => {
+      assert.equal(options.redirect, 'error', 'signed requests must never follow a redirect');
       receivedSignal = options.signal;
       return new Promise((_resolve, reject) => {
         options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
@@ -1447,7 +1454,7 @@ test('automatic sync uses progressive retry delays after failures', async () => 
     configuration: {
       sucursal_id: BRANCH_ID,
       rol_nodo: 'sucursal',
-      central_fingerprint: null,
+      central_fingerprint: 'invalid',
       central_public_key: null,
       sucursal_public_key: 'invalid',
       sucursal_private_key: 'invalid',

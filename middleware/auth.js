@@ -10,7 +10,8 @@ module.exports = function authMiddleware(req, res, next) {
   const token = authHeader.slice('Bearer '.length);
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const effectiveSecret = req.app?.locals?.jwtSecret ?? process.env.JWT_SECRET;
+    req.user = jwt.verify(token, effectiveSecret);
     return next();
   } catch (_error) {
     return res.status(401).json({ success: false, error: 'Token inválido o expirado.' });

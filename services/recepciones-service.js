@@ -292,7 +292,8 @@ async function updateReceptionItem({ pool, itemId, field, value, actorId }) {
     await connection.beginTransaction();
     transactionStarted = true;
     const [rows] = await connection.execute(
-      `SELECT hi.id, hi.remision_id, hr.estado, hi.\`${field}\` AS current_value
+      `SELECT hi.id, hi.remision_id, hr.estado, hi.\`${field}\` AS current_value,
+              hi.costo_unitario, hi.costo_es_por_pieza, hi.es_paquete, hi.piezas_por_paquete
          FROM historial_items hi
          JOIN historial_remisiones hr ON hr.id = hi.remision_id
         WHERE hi.id = ?
@@ -305,9 +306,21 @@ async function updateReceptionItem({ pool, itemId, field, value, actorId }) {
     if (String(rows[0].estado).toUpperCase() === 'FINALIZADO') {
       throw new ReceptionStateError('La remision ya esta finalizada y no admite cambios.', 409);
     }
+    const row = rows[0];
+    const packagingChanged = field === 'es_paquete' || field === 'piezas_por_paquete';
+    const storedCost = Number.parseFloat(row.costo_unitario);
+    const normalizeLegacyCost = packagingChanged && Number(row.costo_es_por_pieza) !== 1
+      && row.costo_unitario != null && Number.isFinite(storedCost);
+    const oldPieces = Number.parseFloat(row.piezas_por_paquete);
+    const unitCost = normalizeLegacyCost
+      ? Math.round((storedCost / (Number(row.es_paquete) === 1 && oldPieces > 0 ? oldPieces : 1) + Number.EPSILON) * 100) / 100
+      : null;
+    const costAssignment = normalizeLegacyCost
+      ? ', `costo_unitario` = ?, `costo_es_por_pieza` = 1'
+      : field === 'costo_unitario' ? ', `costo_es_por_pieza` = 1' : '';
     const [result] = await connection.execute(
-      `UPDATE historial_items SET \`${field}\` = ? WHERE id = ?`,
-      [value, normalizedItemId]
+      `UPDATE historial_items SET \`${field}\` = ?${costAssignment} WHERE id = ?`,
+      normalizeLegacyCost ? [value, unitCost, normalizedItemId] : [value, normalizedItemId]
     );
     if (result.affectedRows !== 1) {
       throw new ReceptionStateError('El item cambio durante la actualizacion.', 409);
@@ -320,6 +333,16 @@ async function updateReceptionItem({ pool, itemId, field, value, actorId }) {
       previousValue: rows[0].current_value,
       nextValue: value
     });
+    if (normalizeLegacyCost) {
+      await insertReceptionAuditEntry(connection, {
+        remisionId: row.remision_id, itemId: normalizedItemId, actorId,
+        field: 'costo_unitario', previousValue: row.costo_unitario, nextValue: unitCost,
+      });
+      await insertReceptionAuditEntry(connection, {
+        remisionId: row.remision_id, itemId: normalizedItemId, actorId,
+        field: 'costo_es_por_pieza', previousValue: row.costo_es_por_pieza, nextValue: 1,
+      });
+    }
     await connection.commit();
   } catch (error) {
     if (transactionStarted) await connection.rollback().catch(() => {});

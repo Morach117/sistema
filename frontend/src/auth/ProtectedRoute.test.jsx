@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -187,6 +188,56 @@ describe('ProtectedRoute', () => {
       expect(screen.getByLabelText('current location')).toHaveTextContent('/login')
     })
   })
+
+  it('retains the stored session when mounting a protected route in a new tab', () => {
+    localStorage.setItem('token', 'shared-token')
+    localStorage.setItem('user', JSON.stringify(employee(['recepciones'])))
+
+    renderAt('/recepciones', <ProtectedRoute module="recepciones"><p>Stock available</p></ProtectedRoute>)
+
+    expect(screen.getByText('Stock available')).toBeInTheDocument()
+  })
+
+  it('redirects an open protected route when another tab signs out', async () => {
+    saveSession({ token: 'shared-token', user: employee(['recepciones']) })
+    renderAt('/recepciones', <ProtectedRoute module="recepciones"><p>Recepciones</p></ProtectedRoute>)
+
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    fireEvent(window, new StorageEvent('storage', { key: 'token', storageArea: localStorage }))
+
+    await waitFor(() => expect(screen.getByLabelText('current location')).toHaveTextContent('/login'))
+    expect(screen.queryByText('Recepciones')).not.toBeInTheDocument()
+  })
+
+  it('rechecks permissions when another tab signs in as a different user', async () => {
+    saveSession({ token: 'admin-token', user: administrator() })
+    renderAt('/usuarios', <ProtectedRoute module="usuarios"><p>Users</p></ProtectedRoute>)
+
+    localStorage.setItem('token', 'employee-token')
+    localStorage.setItem('user', JSON.stringify(employee(['bodega'])))
+    fireEvent(window, new StorageEvent('storage', { key: 'user', storageArea: localStorage }))
+
+    await waitFor(() => expect(screen.getByLabelText('current location')).toHaveTextContent('/bodega'))
+    expect(screen.queryByText('Users')).not.toBeInTheDocument()
+  })
+
+  it('discards page state from the previous account when another tab changes users', async () => {
+    function AccountPage() {
+      const [name] = useState(() => readSession().user.nombre)
+      return <p>{name}</p>
+    }
+    saveSession({ token: 'admin-token', user: administrator() })
+    renderAt('/recepciones', <ProtectedRoute module="recepciones"><AccountPage /></ProtectedRoute>)
+    expect(screen.getByText('Administrador')).toBeInTheDocument()
+
+    localStorage.setItem('token', 'employee-token')
+    localStorage.setItem('user', JSON.stringify(employee(['recepciones'])))
+    fireEvent(window, new StorageEvent('storage', { key: 'user', storageArea: localStorage }))
+
+    expect(await screen.findByText('Empleado')).toBeInTheDocument()
+    expect(screen.queryByText('Administrador')).not.toBeInTheDocument()
+  })
 })
 
 describe('session storage', () => {
@@ -244,6 +295,25 @@ describe('central API client', () => {
 
     await expect(api.get('/api/dashboard')).rejects.toMatchObject({ response: { status: 401 } })
     expect(readSession()).toBeNull()
+  })
+
+  it('does not sign out a newer session when an older request responds with 401', async () => {
+    saveSession({ token: 'old-token', user: administrator() })
+    let rejectRequest
+    let oldRequest
+    api.defaults.adapter = (config) => {
+      oldRequest = config
+      return new Promise((_resolve, reject) => { rejectRequest = reject })
+    }
+    const request = api.get('/api/dashboard')
+    const rejectedRequest = expect(request).rejects.toMatchObject({ response: { status: 401 } })
+    await waitFor(() => expect(oldRequest).toBeDefined())
+    saveSession({ token: 'new-token', user: employee(['bodega']) })
+
+    rejectRequest({ config: oldRequest, response: { status: 401 } })
+    await rejectedRequest
+
+    expect(readSession()?.token).toBe('new-token')
   })
 })
 

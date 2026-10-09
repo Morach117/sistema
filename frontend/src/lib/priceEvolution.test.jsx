@@ -63,4 +63,17 @@ describe('price evolution uses reception cost rules consistently', () => {
     expect(buildPriceEvolution([])).toBeNull()
     expect(buildPriceEvolution(null)).toBeNull()
   })
+
+  it.each([1, '1', true])('keeps new per-piece costs comparable to legacy box costs (flag %s)', (costo_es_por_pieza) => {
+    const data = buildPriceEvolution([
+      purchase({ fecha_carga: '2026-10-08 11:00:00', costo_unitario: 10, es_paquete: 1, piezas_por_paquete: 12, costo_es_por_pieza, aplica_descuento_manual: 0, numero_remision: 'NEW' }),
+      purchase({ fecha_carga: '2026-09-01 11:00:00', costo_unitario: 120, es_paquete: 1, piezas_por_paquete: 12, costo_es_por_pieza: null, aplica_descuento_manual: 0, numero_remision: 'OLD' }),
+    ])
+    expect(data.grafica.map((row) => row.costo)).toEqual([10, 10])
+    expect(data.historial.map((row) => row.costoFinal)).toEqual([10, 10])
+    expect(data.mejor.precio).toBe(10)
+    expect(data.ultimo.precio).toBe(10)
+    expect(data.provMap[0].costoPiezaNeto).toBe(10)
+    expect(data.variacion.tipo).toBe('estable')
+  })
 })

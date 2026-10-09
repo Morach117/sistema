@@ -1,4 +1,5 @@
 const { createPublicKey, randomUUID, sign, verify } = require('node:crypto');
+const { isIPv4 } = require('node:net');
 const {
   createLinkCode: createIdentityLinkCode,
   fingerprintPublicKey,
@@ -251,6 +252,7 @@ function databaseDate(value) {
 }
 
 function isPrivateLanAddress(value) {
+  if (typeof value !== 'string' || !isIPv4(value)) return false;
   const parts = String(value || '').split('.');
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false;
   const octets = parts.map(Number);
@@ -265,6 +267,7 @@ function isPrivateLanAddress(value) {
 }
 
 function isTailscaleAddress(value) {
+  if (typeof value !== 'string' || !isIPv4(value)) return false;
   const parts = String(value || '').split('.');
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false;
   const octets = parts.map(Number);
@@ -777,6 +780,7 @@ function createClientSyncService({
   let nextRetryDelay = retryBaseMs;
   let lifecycleGeneration = 0;
   let lastConnectivityStatus;
+  let rediscoverCentral = false;
 
   async function discoverCentral(options, { preferRemote = false } = {}) {
     const services = (preferRemote
@@ -940,7 +944,6 @@ function createClientSyncService({
     linkCode,
     branchName,
     expectedCentralFingerprint,
-    automatic = false,
     preferRemote = false,
     requestId: httpRequestId,
   } = {}) {
@@ -948,10 +951,9 @@ function createClientSyncService({
     if (local.configuration.central_fingerprint || local.configuration.central_public_key) {
       throw new ClientSyncError('Esta sucursal ya está vinculada con una central.', 409);
     }
-    const automaticLink = automatic === true;
-    const code = automaticLink ? null : text(linkCode, 'El código de vínculo', 16_384, { required: true });
+    const code = text(linkCode, 'El código de vínculo', 16_384, { required: true });
     const name = text(branchName, 'El nombre de la sucursal', 120, { required: true });
-    const discoveryOptions = automaticLink ? { automatic: true } : { linkCode: code };
+    const discoveryOptions = { linkCode: code };
     if (expectedCentralFingerprint) {
       discoveryOptions.expectedCentralFingerprint = expectedCentralFingerprint;
     }
@@ -965,17 +967,15 @@ function createClientSyncService({
     ) {
       throw new ClientSyncError('La central descubierta no tiene una identidad válida.', 401);
     }
-    if (!automaticLink) {
-      try {
-        verifyLinkCode({
-          code,
-          publicKey: endpoint.centralPublicKey,
-          expectedCentralFingerprint: endpoint.centralFingerprint,
-          now: now(),
-        });
-      } catch {
-        throw new ClientSyncError('El código de vínculo no corresponde a la central descubierta.', 401);
-      }
+    try {
+      verifyLinkCode({
+        code,
+        publicKey: endpoint.centralPublicKey,
+        expectedCentralFingerprint: endpoint.centralFingerprint,
+        now: now(),
+      });
+    } catch {
+      throw new ClientSyncError('El código de vínculo no corresponde a la central descubierta.', 401);
     }
     const pairingRequestId = uuid(createUuid(), 'La solicitud');
     const envelope = signEnvelope({
@@ -988,7 +988,7 @@ function createClientSyncService({
         branchId: local.branchId,
         branchName: name,
         branchPublicKey: local.publicKey,
-        ...(automaticLink ? { automatic: true } : { linkCode: code }),
+        linkCode: code,
       },
     });
     const responseEnvelope = await (transport || defaultTransport)(
@@ -1053,15 +1053,18 @@ function createClientSyncService({
       if (error instanceof ClientSyncError) throw error;
       throw new ClientSyncError('La solicitud de vínculo no tiene una firma válida.', 401);
     }
-    if (payload.automatic !== true) {
+    uuid(payload.requestId, 'La solicitud');
+    try {
       verifyLinkCode({
         code: payload.linkCode,
         publicKey: configuration.central_public_key,
         expectedCentralFingerprint: configuration.central_fingerprint,
         now: now(),
       });
+    } catch {
+      throw new ClientSyncError('Se requiere un código de vínculo vigente emitido por esta Central.', 401);
     }
-    const credential = nextCredential(configuration, branchId, branchPublicKey);
+    let credential = nextCredential(configuration, branchId, branchPublicKey);
     await store.transaction(async (transaction) => {
       const existingBranch = await transaction.getBranch(branchId, { forUpdate: true });
       if (existingBranch && !existingBranch.activo) {
@@ -1078,6 +1081,23 @@ function createClientSyncService({
           'La sucursal ya está vinculada con una clave de identidad diferente.',
           409
         );
+      }
+      if (existingBranch?.credential) {
+        try {
+          verifyBranchCredential({
+            credential: existingBranch.credential,
+            centralPublicKey: configuration.central_public_key,
+            expectedCentralFingerprint: configuration.central_fingerprint,
+            expectedBranchId: branchId,
+            branchPublicKey,
+            now: now(),
+          });
+          // A captured enrollment must not revoke the credential subsequently
+          // renewed by synchronization. Retries keep the current valid token.
+          credential = existingBranch.credential;
+        } catch {
+          // An authorized pairing can renew a missing or expired credential.
+        }
       }
       await transaction.saveBranch({
         id: branchId,
@@ -1124,6 +1144,7 @@ function createClientSyncService({
       expectedType: 'clientes-sync-request',
       now: now(),
     });
+    uuid(payload.requestId, 'La solicitud');
     verifyBranchCredential({
       credential: payload.credential,
       centralPublicKey: configuration.central_public_key,
@@ -1221,6 +1242,7 @@ function createClientSyncService({
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(envelope),
+      redirect: 'error',
       signal: AbortSignal.timeout(transportTimeoutMs),
     });
     const body = await response.json();
@@ -1234,30 +1256,21 @@ function createClientSyncService({
     let configuration = await store.readConfiguration();
     if (
       String(configuration.rol_nodo || '').toLowerCase() === 'sucursal' &&
-      !configuration.central_fingerprint &&
-      typeof remoteDiscoveryService?.discover === 'function'
+      !configuration.central_fingerprint
     ) {
-      try {
-        await pairWithCentral({
-          automatic: true,
-          branchName: configuration.sucursal_nombre,
-          preferRemote: true,
-        });
-        configuration = await store.readConfiguration();
-      } catch {
-        return {
-          status: 'offline',
-          pending: await store.countPendingOperations(configuration.sucursal_id),
-        };
-      }
+      lastConnectivityStatus = 'unpaired';
+      return {
+        status: 'unpaired',
+        pending: await store.countPendingOperations(configuration.sucursal_id),
+      };
     }
     configuration = branchConfiguration(configuration);
     const branchId = uuid(configuration.sucursal_id, 'La sucursal local');
     lastConnectivityStatus = 'offline';
-    let endpoint = lastKnownCentral();
+    let endpoint = rediscoverCentral ? null : lastKnownCentral();
     if (!endpoint) {
       try {
-        endpoint = await discoverCentral();
+        endpoint = await discoverCentral(rediscoverCentral ? { forceRefresh: true } : undefined);
       } catch {
         return {
           status: 'offline',
@@ -1306,6 +1319,9 @@ function createClientSyncService({
       privateKey: configuration.sucursal_private_key,
       payload: requestPayload,
     });
+    // Keep rediscovery enabled until the full signed exchange succeeds, since a
+    // replaced peer may now answer at the cached address with another identity.
+    rediscoverCentral = true;
     const responseEnvelope = await (transport || defaultTransport)(
       endpoint,
       envelope,
@@ -1376,6 +1392,7 @@ function createClientSyncService({
         credential: response.credential,
       });
     });
+    rediscoverCentral = false;
     lastConnectivityStatus = 'conectado';
     return {
       status: 'synchronized',
@@ -1428,6 +1445,7 @@ function createClientSyncService({
       lifecycleGeneration += 1;
       if (syncTimer) clearTimeoutFn(syncTimer);
       syncTimer = undefined;
+      rediscoverCentral = false;
     },
   };
 }

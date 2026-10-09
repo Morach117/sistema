@@ -33,6 +33,7 @@ function item(overrides = {}) {
     costo: 100,
     costo_bruto: 100,
     costo_unitario: 100,
+    costo_es_por_pieza: 1,
     costo_incluye_iva: 1,
     aplica_iva: 1,
     iva_tasa: 0.16,
@@ -201,6 +202,47 @@ describe('Recepciones presentation and cost review', () => {
     expect(screen.queryByText(/SICAR no coincide/i)).not.toBeInTheDocument()
   })
 
+  it('searches connected branches automatically by supplier code and name without assigning a candidate', async () => {
+    const requests = []
+    renderPage(createAdapter({
+      requests,
+      detailsItems: [item({ clave_final: '', clave_sicar: '' })],
+      branchEntries: [
+        { sucursalId: 'branch', sucursal: 'Sucursal Centro', claveSicar: 'C1', codigoBarras: '7501', descripcion: 'Cuaderno rojo', precioVenta: 24.5 },
+        { sucursalId: 'branch', sucursal: 'Sucursal Centro', claveSicar: 'C2', codigoBarras: '7502', descripcion: 'Cuaderno azul', precioVenta: 25 },
+      ],
+    }))
+    await openReception()
+    expect(await screen.findByText('Cuaderno rojo')).toBeVisible()
+    expect(screen.getByText('Cuaderno azul')).toBeVisible()
+    expect(screen.getByText('$24.50')).toBeVisible()
+    expect(screen.getByLabelText('SICAR de artículo Cuaderno caja')).toHaveValue('')
+    expect(requests.find((entry) => entry.url === '/api/catalogo-sucursales/recepcion').params)
+      .toEqual({ code: 'PROV-11', supplierCode: 'PROV-11', name: 'Cuaderno caja' })
+    expect(requests.some((entry) => entry.url === '/api/recepciones/actualizar_campo')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: /copiar y usar código 7502 de Sucursal Centro/i }))
+    expect(screen.getByLabelText('SICAR de artículo Cuaderno caja')).toHaveValue('7502')
+  })
+
+  it('lets the user search connected branches by another supplier code or product name', async () => {
+    const requests = []
+    renderPage(createAdapter({ requests, branchEntries: [{ sucursalId: 'branch', sucursal: 'Centro', codigoBarras: '7501' }] }))
+    await openReception()
+    const search = await screen.findByLabelText('Buscar en sucursales')
+    fireEvent.change(search, { target: { value: 'Lápiz rojo' } })
+    await waitFor(() => {
+      expect(requests.filter((entry) => entry.url === '/api/catalogo-sucursales/recepcion').at(-1).params)
+        .toEqual({ code: 'Lápiz rojo', supplierCode: 'Lápiz rojo', name: 'Lápiz rojo' })
+    })
+    fireEvent.change(search, { target: { value: 'PROV-99' } })
+    await waitFor(() => {
+      expect(requests.filter((entry) => entry.url === '/api/catalogo-sucursales/recepcion').at(-1).params)
+        .toEqual({ code: 'PROV-99', supplierCode: 'PROV-99', name: 'PROV-99' })
+    })
+    expect(screen.getByLabelText('SICAR de artículo Cuaderno caja')).toHaveValue('SICAR-11')
+  })
+
   it('shows the four direct-capture zones with read-only price references and automatic-only gain', async () => {
     renderPage(createAdapter({
       detailsItems: [item({
@@ -208,6 +250,8 @@ describe('Recepciones presentation and cost review', () => {
         costo_bruto: 19.49,
         costo_unitario: 19.49,
         precio_venta_sistema: 24,
+        es_paquete: 0,
+        piezas_por_paquete: 1,
         aplica_descuento_manual: 0,
       })],
     }))
@@ -223,10 +267,52 @@ describe('Recepciones presentation and cost review', () => {
     expect(within(prices).getByText(/sugerido 30%/i)).toBeVisible()
     expect(within(prices).getByText(/precio venta actual/i)).toBeVisible()
     expect(within(prices).getByText(/descuento automático 5%: según proveedor/i)).toBeVisible()
-    expect(within(prices).getByText(/costo neto \$18\.52/i)).toBeVisible()
+    expect(within(prices).getByText(/costo neto por pieza \$18\.52/i)).toBeVisible()
     expect(within(prices).getByText(/ganancia real \$5\.48 · 29\.6%/i)).toBeVisible()
     expect(within(prices).queryByText(/excepción manual/i)).not.toBeInTheDocument()
     expect(within(prices).queryByRole('spinbutton', { name: /sugerido|venta actual/i })).not.toBeInTheDocument()
+  })
+
+  it('recalculates the box cost from the captured piece cost without changing that input', async () => {
+    renderPage(createAdapter({ detailsItems: [item({ costo: 10, costo_unitario: 10, piezas_por_paquete: 12, costo_es_por_pieza: 1 })] }))
+    await openReception()
+
+    const costInput = screen.getByRole('spinbutton', { name: /COSTO FINAL Cuaderno caja/i })
+    const boxInput = screen.getByRole('spinbutton', { name: /Piezas por caja Cuaderno caja/i })
+    expect(costInput).toHaveValue(10)
+    expect(screen.getByText('Capturado: $10.00 × 12 piezas = $120.00 por caja')).toBeVisible()
+    expect(screen.getByText('Costo neto por caja $114.00')).toBeVisible()
+
+    fireEvent.change(boxInput, { target: { value: '6' } })
+    expect(screen.getByText('Capturado: $10.00 × 6 piezas = $60.00 por caja')).toBeVisible()
+    expect(screen.getByText('Costo neto por caja $57.00')).toBeVisible()
+    expect(costInput).toHaveValue(10)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Es caja Cuaderno caja/i }))
+    expect(screen.getByText('Costo neto por pieza $9.50')).toBeVisible()
+    expect(costInput).toHaveValue(10)
+    await waitFor(() => expect(screen.getByRole('button', { name: /finalizar recepción/i })).toBeEnabled())
+  })
+
+  it('preserves a historical box cost and changes the box size without a separate cost write', async () => {
+    const requests = []
+    renderPage(createAdapter({ requests, detailsItems: [item({ costo: 120, costo_unitario: 120, piezas_por_paquete: 12, costo_es_por_pieza: null })] }))
+    await openReception()
+
+    const costInput = screen.getByRole('spinbutton', { name: /COSTO FINAL Cuaderno caja/i })
+    const boxInput = screen.getByRole('spinbutton', { name: /Piezas por caja Cuaderno caja/i })
+    expect(costInput).toHaveValue(10)
+    expect(screen.getByText('Capturado: $10.00 × 12 piezas = $120.00 por caja')).toBeVisible()
+    expect(requests.filter((entry) => entry.url === '/api/recepciones/actualizar_campo')).toHaveLength(0)
+
+    fireEvent.change(boxInput, { target: { value: '6' } })
+    fireEvent.blur(boxInput)
+    expect(screen.getByText('Capturado: $10.00 × 6 piezas = $60.00 por caja')).toBeVisible()
+    await waitFor(() => {
+      const updates = requests.filter((entry) => entry.url === '/api/recepciones/actualizar_campo').map((entry) => JSON.parse(entry.data))
+      expect(updates).toEqual([{ id_item: 11, campo: 'piezas_por_paquete', valor: '6' }])
+    })
+    expect(costInput).toHaveValue(10)
   })
 
   it('keeps each capture card focused on direct fields with icon-only accessible deletion', async () => {
@@ -339,9 +425,9 @@ describe('Recepciones presentation and cost review', () => {
     expect(screen.getByText('100 piezas ÷ 10 = 10 cajas')).toBeVisible()
     expect(screen.getByText('Factura 10 cajas · Físico 8 · Diferencia -2 cajas')).toBeVisible()
     expect(screen.getAllByText('Descuento automático 5%: según proveedor')).toHaveLength(2)
-    expect(screen.getByText('Costo neto $95.00')).toBeVisible()
+    expect(screen.getByText('Costo neto por caja $950.00')).toBeVisible()
     expect(screen.getByText('Factura 5 piezas · Físico 7 · Diferencia +2 piezas')).toBeVisible()
-    expect(screen.getByText('Costo neto $47.50')).toBeVisible()
+    expect(screen.getByText('Costo neto por pieza $47.50')).toBeVisible()
     expect(screen.queryByText(/excepción manual/i)).not.toBeInTheDocument()
 
     expect(screen.queryByRole('region', { name: /resumen de recepción/i })).not.toBeInTheDocument()

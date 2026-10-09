@@ -107,6 +107,20 @@ describe('AppShell', () => {
     expect(screen.queryByRole('link', { name: /bodega/i })).not.toBeInTheDocument()
   })
 
+  it('updates navigation when another tab changes the signed-in account', async () => {
+    renderShell({ id: 1, usuario: 'admin', nombre: 'Administrador', rol: 'admin', permisos: [] })
+    fireEvent.click(screen.getByRole('button', { name: /abrir navegación/i }))
+    expect(screen.getByRole('link', { name: /usuarios/i })).toBeInTheDocument()
+
+    localStorage.setItem('token', 'employee-token')
+    localStorage.setItem('user', JSON.stringify(employee(['bodega'])))
+    fireEvent(window, new StorageEvent('storage', { key: 'user', storageArea: localStorage }))
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: /usuarios/i })).not.toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /bodega/i })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^dashboard$/i })).not.toBeInTheDocument()
+  })
+
   it('shows clients by permission while keeping LAN configuration administrator-only', () => {
     const { unmount } = renderShell(employee(['clientes']), '/clientes')
 

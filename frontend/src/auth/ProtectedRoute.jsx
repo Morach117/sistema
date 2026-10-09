@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react'
+import { cloneElement } from 'react'
 import { Navigate } from 'react-router-dom'
 import { canAccess, defaultPathFor } from './permissions'
-import { readSession, subscribeSession } from './session'
+import { useSession } from './useSession'
 
 export default function ProtectedRoute({ children, module }) {
-  const [session, setSession] = useState(readSession)
-
-  useEffect(() => subscribeSession(() => setSession(readSession())), [])
+  const session = useSession()
 
   if (!session) return <Navigate to="/login" replace />
   if (module && !canAccess(session.user, module)) {
     return <Navigate to={defaultPathFor(session.user)} replace />
   }
-  return children
+  // A different account must remount pages that derive permissions on mount.
+  return cloneElement(children, { key: session.token })
 }

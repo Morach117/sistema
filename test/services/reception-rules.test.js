@@ -233,8 +233,32 @@ test('validateReceptionItems and buildReceptionSummary surface blocking issues a
     productos: 2,
     cajas: 10,
     piezas: 4,
-    costoTotal: 55.1,
+    costoTotal: 551,
     articulosRevision: 1,
     errores: 2
   });
+});
+
+test('calculateCost keeps flagged piece costs intact and legacy box costs divided', () => {
+  for (const flag of [true, 1, '1']) {
+    const cost = calculateCost({ costoUnitario: 10, costo_es_por_pieza: flag, esPaquete: true, piezasPorPaquete: 12, proveedor: 'MANUAL', aplicaDescuentoManual: 0 });
+    assert.equal(cost.costoFinal, 10);
+    assert.equal(cost.costoPorPieza, 10);
+  }
+  const camelCase = calculateCost({ costoUnitario: 10, costoEsPorPieza: 1, esPaquete: true, piezasPorPaquete: 12, proveedor: 'MANUAL', aplicaDescuentoManual: 0 });
+  assert.equal(camelCase.costoPorPieza, 10);
+  for (const flag of [undefined, null, 0]) {
+    const legacy = calculateCost({ costoUnitario: 120, costo_es_por_pieza: flag, esPaquete: true, piezasPorPaquete: 12, proveedor: 'MANUAL', aplicaDescuentoManual: 0 });
+    assert.equal(legacy.costoFinal, 120);
+    assert.equal(legacy.costoPorPieza, 10);
+  }
+});
+
+test('reception summary multiplies piece quantities consistently across new piece and legacy box costs', () => {
+  for (const [costo_unitario, costo_es_por_pieza] of [[10, 1], [120, null]]) {
+    const summary = buildReceptionSummary([{ clave_sicar: 'BOX-12', cantidad: 24, costo_unitario, costo_es_por_pieza, es_paquete: 1, piezas_por_paquete: 12, proveedor: 'MANUAL', aplica_descuento_manual: 0 }]);
+    assert.equal(summary.costoTotal, 240);
+    assert.equal(summary.cajas, 2);
+    assert.equal(summary.piezas, 0);
+  }
 });

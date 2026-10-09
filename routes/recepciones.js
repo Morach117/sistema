@@ -336,6 +336,7 @@ router.get('/:id', async (req, res) => {
                 aplica_descuento_manual: item.aplica_descuento_manual != null ? item.aplica_descuento_manual : null,
                 revision_pendiente: item.revision_pendiente,
                 costo_unitario: parseFloat(item.costo_unitario) || 0,
+                costo_es_por_pieza: item.costo_es_por_pieza ?? null,
                 costo_sistema_actual: item.costo_bd != null ? parseFloat(item.costo_bd) : 0,
                 precio_venta_sistema: item.venta_bd != null ? parseFloat(item.venta_bd) : 0
             }, req.user);
@@ -505,7 +506,7 @@ async function saveParsedReception(connection, parsed, actorId) {
                     [existing[0].id]
                 );
                 await connection.execute(
-                    `UPDATE historial_items SET descripcion_original=?, cantidad=?, costo_unitario=?, aplica_iva=?, iva_tasa=?, costo_incluye_iva=?, aplica_descuento=? WHERE id=?`,
+                    `UPDATE historial_items SET descripcion_original=?, cantidad=?, costo_unitario=?, aplica_iva=?, iva_tasa=?, costo_incluye_iva=?, aplica_descuento=?, costo_es_por_pieza=1 WHERE id=?`,
                     [item.descripcion_original, item.cantidad, item.costo_unitario, persistedAplicaIva, persistedIvaRate, costoIncluyeIva, item.aplica_descuento, existing[0].id]
                 );
                 const previousItem = auditRows[0] || {};
@@ -525,12 +526,12 @@ async function saveParsedReception(connection, parsed, actorId) {
                 });
             } else if (existing.length > 0) {
                 await connection.execute(
-                    `UPDATE historial_items SET descripcion_original=?, cantidad=?, costo_unitario=? WHERE id=?`,
+                    `UPDATE historial_items SET descripcion_original=?, cantidad=?, costo_unitario=?, costo_es_por_pieza=1 WHERE id=?`,
                     [item.descripcion_original, item.cantidad, item.costo_unitario, existing[0].id]
                 );
             } else if (parsed.format === 'xml') {
                 const [insertResult] = await connection.execute(
-                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, iva_tasa, costo_incluye_iva, aplica_descuento) VALUES (?, ?, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?)`,
+                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, iva_tasa, costo_incluye_iva, aplica_descuento, costo_es_por_pieza) VALUES (?, ?, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?, 1)`,
                     [idRem, item.codigo_proveedor, item.descripcion_original, item.cantidad, item.costo_unitario, persistedAplicaIva, persistedIvaRate, costoIncluyeIva, item.aplica_descuento]
                 );
                 await auditReceptionFieldChanges(connection, {
@@ -549,7 +550,7 @@ async function saveParsedReception(connection, parsed, actorId) {
                 });
             } else {
                 await connection.execute(
-                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, costo_incluye_iva, aplica_descuento) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, 1, 0)`,
+                    `INSERT INTO historial_items (remision_id, codigo_proveedor, descripcion_original, cantidad, costo_unitario, existencia_lapiz, es_paquete, piezas_por_paquete, aplica_iva, costo_incluye_iva, aplica_descuento, costo_es_por_pieza) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, 1, 0, 1)`,
                     [idRem, item.codigo_proveedor, item.descripcion_original, item.cantidad, item.costo_unitario, item.existencia_lapiz]
                 );
             }

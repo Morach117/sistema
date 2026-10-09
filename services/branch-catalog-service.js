@@ -10,11 +10,27 @@ const { verifyBranchCredential } = require('./client-identity-service');
 
 const DEFAULT_TIMEOUT_MS = 2_000;
 const MAX_REMOTE_BRANCHES = 64;
+const MAX_PRODUCTS_PER_BRANCH = 10;
 
-function cleanCode(value) {
-  const code = String(value || '').trim();
-  if (!code || code.length > 120) throw new ClientSyncError('El código a consultar no es válido.', 422);
-  return code;
+function cleanLookup({ code, supplierCode, name } = {}) {
+  const cleanText = (value, limit) => {
+    if (value === undefined || value === null || value === '') return '';
+    if (typeof value !== 'string' || value.trim().length > limit) {
+      throw new ClientSyncError('La búsqueda de catálogo no es válida.', 422);
+    }
+    return value.trim();
+  };
+  const lookup = {
+    code: cleanText(code, 120),
+    supplierCode: cleanText(supplierCode, 120),
+    name: cleanText(name, 240),
+  };
+  if (!lookup.code && !lookup.supplierCode && lookup.name.length < 3) {
+    throw new ClientSyncError('Escribe un código o al menos tres caracteres del nombre.', 422);
+  }
+  // Keep the original field usable by peers that still support exact codes only.
+  lookup.code ||= lookup.supplierCode || lookup.name.slice(0, 120);
+  return lookup;
 }
 
 function cleanName(value) {
@@ -43,7 +59,8 @@ function responseEntry({ branchId, branchName, product, includePrices }) {
 }
 
 function sanitizeEntries(entries, includePrices) {
-  return entries.flatMap((entry) => {
+  if (!Array.isArray(entries)) return [];
+  return entries.slice(0, (MAX_REMOTE_BRANCHES + 1) * MAX_PRODUCTS_PER_BRANCH).flatMap((entry) => {
     if (!entry || !entry.codigoBarras) return [];
     const safe = {
       sucursalId: entry.sucursalId,
@@ -98,6 +115,35 @@ function createSqlBranchCatalogStore({ executor = database } = {}) {
       );
       return rows[0] || null;
     },
+    async findProducts({ code, supplierCode, name }) {
+      const codes = [...new Set([code, supplierCode].filter(Boolean))];
+      const placeholders = codes.map(() => '?').join(', ');
+      if (codes.length > 0) {
+        const [exact] = await executor.execute(
+          `SELECT cp.clave_sicar, cp.codigo_barras, cp.descripcion, cp.precio_venta
+             FROM cat_productos cp
+            WHERE cp.clave_sicar IN (${placeholders}) OR cp.codigo_barras IN (${placeholders})
+               OR EXISTS (SELECT 1 FROM rel_codigos_proveedor rcp
+                           WHERE rcp.codigo_proveedor IN (${placeholders}) AND rcp.clave_sicar = cp.clave_sicar)
+            ORDER BY cp.descripcion, cp.clave_sicar
+            LIMIT ${MAX_PRODUCTS_PER_BRANCH}`,
+          [...codes, ...codes, ...codes]
+        );
+        if (exact.length > 0) return exact;
+      }
+      if (!name || name.length < 3) return [];
+      const words = [...new Set(name.split(/\s+/).filter(Boolean))].slice(0, 12);
+      const escapedWords = words.map((word) => `%${word.replace(/[=%_]/g, (character) => `=${character}`)}%`);
+      const [rows] = await executor.execute(
+        `SELECT cp.clave_sicar, cp.codigo_barras, cp.descripcion, cp.precio_venta
+           FROM cat_productos cp
+          WHERE ${words.map(() => "cp.descripcion LIKE ? ESCAPE '='").join(' AND ')}
+          ORDER BY cp.descripcion, cp.clave_sicar
+          LIMIT ${MAX_PRODUCTS_PER_BRANCH}`,
+        escapedWords
+      );
+      return rows;
+    },
   };
 }
 
@@ -122,13 +168,14 @@ function createBranchCatalogService({
     return normalized;
   }
 
-  async function post(address, path, envelope, destinationPort) {
+  async function post(address, path, envelope, destinationPort, requestTimeoutMs = timeoutMs) {
     if (!isTailscaleAddress(address)) throw new ClientSyncError('La dirección remota no pertenece a Tailscale.', 403);
     const response = await fetchFn(`http://${address}:${remotePort(destinationPort)}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(envelope),
-      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error',
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new ClientSyncError(body?.error || 'La sucursal remota no pudo atender la consulta.', response.status);
@@ -138,6 +185,7 @@ function createBranchCatalogService({
   async function get(address, path, destinationPort) {
     if (!isTailscaleAddress(address)) throw new ClientSyncError('La dirección remota no pertenece a Tailscale.', 403);
     const response = await fetchFn(`http://${address}:${remotePort(destinationPort)}${path}`, {
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
     const body = await response.json().catch(() => null);
@@ -145,14 +193,16 @@ function createBranchCatalogService({
     return body;
   }
 
-  async function localEntry(configuration, code, includePrices) {
-    const product = await store.findProduct(code);
-    return responseEntry({
+  async function localEntries(configuration, lookup, includePrices) {
+    const products = typeof store.findProducts === 'function'
+      ? await store.findProducts(lookup)
+      : [await store.findProduct(lookup.code)].filter(Boolean);
+    return products.slice(0, MAX_PRODUCTS_PER_BRANCH).map((product) => responseEntry({
       branchId: configuration.sucursal_id,
       branchName: configuration.sucursal_nombre,
       product,
       includePrices,
-    });
+    }));
   }
 
   async function announceBranch() {
@@ -186,27 +236,23 @@ function createBranchCatalogService({
     if (payload.centralFingerprint !== configuration.central_fingerprint) {
       throw new ClientSyncError('La central de la consulta no coincide con la vinculada.', 401);
     }
-    const code = cleanCode(payload.code);
-    const product = await store.findProduct(code);
+    const requestId = uuid(payload.requestId, 'La consulta');
+    const entries = await localEntries(configuration, cleanLookup(payload), payload.includePrices === true);
     return signEnvelope({
       privateKey: configuration.sucursal_private_key,
       payload: {
         version: 1,
         type: 'branch-catalog-response',
         issuedAt: now(),
-        requestId: payload.requestId,
+        requestId,
         branchId: configuration.sucursal_id,
-        entry: responseEntry({
-          branchId: configuration.sucursal_id,
-          branchName: configuration.sucursal_nombre,
-          product,
-          includePrices: payload.includePrices === true,
-        }),
+        entry: entries[0] || null,
+        entries,
       },
     });
   }
 
-  async function queryPeer({ peer, configuration, code, includePrices }) {
+  async function queryPeer({ peer, configuration, lookup, includePrices }) {
     if (!isTailscaleAddress(peer?.address)) return null;
     const announcement = await get(peer.address, '/api/catalogo-sucursales/anuncio-remoto');
     const raw = announcement?.payload;
@@ -228,7 +274,7 @@ function createBranchCatalogService({
         issuedAt: now(),
         requestId,
         centralFingerprint: configuration.central_fingerprint,
-        code,
+        ...lookup,
         includePrices: includePrices === true,
       },
     }));
@@ -241,16 +287,21 @@ function createBranchCatalogService({
     if (payload.requestId !== requestId || uuid(payload.branchId, 'La sucursal remota') !== verifiedAnnouncement.branchId) {
       throw new ClientSyncError('La respuesta de catálogo no corresponde a la sucursal consultada.', 401);
     }
-    return payload.entry || null;
+    const entries = Array.isArray(payload.entries) ? payload.entries : [payload.entry];
+    return sanitizeEntries(entries.slice(0, MAX_PRODUCTS_PER_BRANCH).filter(Boolean).map((entry) => ({
+      ...entry,
+      sucursalId: branchId,
+      sucursal: branch.nombre,
+    })), includePrices);
   }
 
-  async function collectAtCentral({ configuration, code, includePrices }) {
-    const own = await localEntry(configuration, code, includePrices);
+  async function collectAtCentral({ configuration, lookup, includePrices }) {
+    const own = await localEntries(configuration, lookup, includePrices);
     const peers = (await listPeers()).filter((peer) => isTailscaleAddress(peer?.address)).slice(0, MAX_REMOTE_BRANCHES);
-    const remote = await Promise.allSettled(peers.map((peer) => queryPeer({ peer, configuration, code, includePrices })));
+    const remote = await Promise.allSettled(peers.map((peer) => queryPeer({ peer, configuration, lookup, includePrices })));
     return sanitizeEntries([
-      own,
-      ...remote.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : []),
+      ...own,
+      ...remote.flatMap((result) => result.status === 'fulfilled' && result.value ? result.value : []),
     ], includePrices);
   }
 
@@ -266,6 +317,7 @@ function createBranchCatalogService({
       throw new ClientSyncError('La sucursal no está vinculada.', 401);
     }
     const payload = verifySignedEnvelope({ envelope, publicKey: branch.public_key, expectedType: 'branch-catalog-query', now });
+    const requestId = uuid(payload.requestId, 'La consulta');
     try {
       verifyBranchCredential({
         credential: payload.credential,
@@ -280,7 +332,7 @@ function createBranchCatalogService({
     }
     const entries = await collectAtCentral({
       configuration,
-      code: cleanCode(payload.code),
+      lookup: cleanLookup(payload),
       includePrices: payload.includePrices === true,
     });
     return signEnvelope({
@@ -289,17 +341,17 @@ function createBranchCatalogService({
         version: 1,
         type: 'central-catalog-response',
         issuedAt: now(),
-        requestId: payload.requestId,
+        requestId,
         entries,
       },
     });
   }
 
-  async function resolveForReception({ code, includePrices = false }) {
+  async function resolveForReception({ code, supplierCode, name, includePrices = false }) {
+    const lookup = cleanLookup({ code, supplierCode, name });
     const configuration = await store.readConfiguration();
-    const normalizedCode = cleanCode(code);
     if (String(configuration.rol_nodo || '').toLowerCase() === 'central') {
-      const entries = await collectAtCentral({ configuration, code: normalizedCode, includePrices });
+      const entries = await collectAtCentral({ configuration, lookup, includePrices });
       return { entries: withoutLocalBranch(entries, configuration.sucursal_id) };
     }
     if (String(configuration.rol_nodo || '').toLowerCase() !== 'sucursal') {
@@ -320,10 +372,12 @@ function createBranchCatalogService({
         requestId,
         branchId: configuration.sucursal_id,
         credential: configuration.sucursal_credential,
-        code: normalizedCode,
+        ...lookup,
         includePrices: includePrices === true,
       },
-    }), endpoint.port);
+    // The Central waits for each peer's announcement and catalog request.
+    // Allow those two bounded calls plus processing time before aborting.
+    }), endpoint.port, timeoutMs * 3);
     const payload = verifySignedEnvelope({
       envelope: response,
       publicKey: configuration.central_public_key,

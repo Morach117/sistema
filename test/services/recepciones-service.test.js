@@ -202,6 +202,91 @@ test('does not allow the generic item service to release a rectification hold', 
   );
 });
 
+test('saving a captured unit cost marks it as per piece in the same audited transaction', async () => {
+  const events = [];
+  const results = [
+    [[{ id: 8, remision_id: 21, estado: 'PENDIENTE', current_value: 120 }], []],
+    [{ affectedRows: 1 }, []],
+    [{ insertId: 90 }, []],
+  ];
+  await updateReceptionItem({
+    pool: { async getConnection() { return {
+      async beginTransaction() { events.push('begin'); },
+      async execute(sql, params) { events.push([sql.replace(/\s+/g, ' ').trim(), params]); return results.shift(); },
+      async commit() { events.push('commit'); },
+      async rollback() { events.push('rollback'); },
+      release() { events.push('release'); },
+    }; } },
+    itemId: 8, field: 'costo_unitario', value: 10, actorId: 17,
+  });
+  assert.deepEqual(events[2], ['UPDATE historial_items SET `costo_unitario` = ?, `costo_es_por_pieza` = 1 WHERE id = ?', [10, 8]]);
+  assert.deepEqual(events[3][1], [21, 8, 17, 'costo_unitario', '120', '10']);
+  assert.deepEqual(events.slice(-2), ['commit', 'release']);
+});
+
+test('legacy box normalization uses the locked old presentation once across packaging edits', async () => {
+  const events = [];
+  const state = { costo_unitario: 120, costo_es_por_pieza: null, es_paquete: 1, piezas_por_paquete: 12 };
+  let activeField;
+  const pool = { async getConnection() { return {
+    async beginTransaction() { events.push('begin'); },
+    async execute(sql, params) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      events.push([normalized, params]);
+      if (/^SELECT/.test(normalized)) {
+        assert.match(normalized, /FOR UPDATE/);
+        assert.match(normalized, /hi\.costo_unitario, hi\.costo_es_por_pieza, hi\.es_paquete, hi\.piezas_por_paquete/);
+        return [[{ id: 8, remision_id: 21, estado: 'PENDIENTE', current_value: state[activeField], ...state }], []];
+      }
+      if (/^UPDATE/.test(normalized)) {
+        state[activeField] = params[0];
+        if (/`costo_unitario` = \?/.test(normalized)) {
+          state.costo_unitario = params[1];
+          state.costo_es_por_pieza = 1;
+        }
+      }
+      return [{ affectedRows: 1, insertId: 90 }, []];
+    },
+    async commit() { events.push('commit'); },
+    async rollback() { events.push('rollback'); },
+    release() { events.push('release'); },
+  }; } };
+  for (const [field, value] of [['piezas_por_paquete', 6], ['es_paquete', 0], ['es_paquete', 1], ['piezas_por_paquete', 24]]) {
+    activeField = field;
+    await updateReceptionItem({ pool, itemId: 8, field, value, actorId: 17 });
+  }
+  assert.deepEqual(state, { costo_unitario: 10, costo_es_por_pieza: 1, es_paquete: 1, piezas_por_paquete: 24 });
+  const updates = events.filter((event) => Array.isArray(event) && /^UPDATE/.test(event[0]));
+  assert.deepEqual(updates[0], ['UPDATE historial_items SET `piezas_por_paquete` = ?, `costo_unitario` = ?, `costo_es_por_pieza` = 1 WHERE id = ?', [6, 10, 8]]);
+  assert.ok(updates.slice(1).every(([sql]) => !/costo_/.test(sql)));
+  const audit = events.filter((event) => Array.isArray(event) && /^INSERT INTO recepcion_bitacora/.test(event[0])).map((event) => event[1]);
+  assert.deepEqual(audit.slice(0, 3), [
+    [21, 8, 17, 'piezas_por_paquete', '12', '6'],
+    [21, 8, 17, 'costo_unitario', '120', '10'],
+    [21, 8, 17, 'costo_es_por_pieza', null, '1'],
+  ]);
+  assert.equal(events.filter((event) => event === 'commit').length, 4);
+});
+
+test('packaging normalization rounds to the stored currency precision and never substitutes a missing cost', async () => {
+  for (const [storedCost, expectedParameters] of [[10, [6, 0.83, 8]], [null, [6, 8]], [undefined, [6, 8]]]) {
+    const updates = [];
+    await updateReceptionItem({
+      pool: { async getConnection() { return {
+        async beginTransaction() {},
+        async execute(sql, params) {
+          if (/^SELECT/.test(sql.trim())) return [[{ id: 8, remision_id: 21, estado: 'PENDIENTE', current_value: 12, costo_unitario: storedCost, costo_es_por_pieza: null, es_paquete: 1, piezas_por_paquete: 12 }], []];
+          if (/^UPDATE/.test(sql)) updates.push(params);
+          return [{ affectedRows: 1, insertId: 90 }, []];
+        },
+        async commit() {}, async rollback() {}, release() {},
+      }; } },
+      itemId: 8, field: 'piezas_por_paquete', value: 6, actorId: 17,
+    });
+    assert.deepEqual(updates, [expectedParameters]);
+  }
+});
+
 for (const scenario of [
   { field: 'clave_final', previousValue: '', nextValue: 'ABC123' },
   { field: 'cantidad', previousValue: 12, nextValue: 14 },

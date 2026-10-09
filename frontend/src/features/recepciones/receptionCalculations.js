@@ -110,6 +110,26 @@ export function priceComparison(item, finalCost) {
   }
 }
 
+export function calculatePresentationCost(item, finalCost) {
+  const costPerPiece = round(finalCost)
+  const isBox = enabled(item?.es_paquete)
+  const piecesPerBox = isBox ? numeric(item?.piezas_por_paquete) : 1
+  if (piecesPerBox <= 0) throw new RangeError('La configuración de caja no es válida.')
+  return {
+    costoPorPieza: costPerPiece,
+    costoPresentacion: round(costPerPiece * piecesPerBox),
+    unidad: isBox ? 'caja' : 'pieza',
+  }
+}
+
+export function capturedPieceCost(item) {
+  const captured = numeric(item?.costo_unitario ?? item?.costo_bruto ?? item?.costo)
+  const pieces = numeric(item?.piezas_por_paquete)
+  return Number(item?.costo_es_por_pieza) !== 1 && enabled(item?.es_paquete) && pieces > 0
+    ? captured / pieces
+    : captured
+}
+
 export function validateReceptionItems(items) {
   const issues = []
   for (const item of Array.isArray(items) ? items : []) {
@@ -163,7 +183,7 @@ export function buildReceptionSummary(items, { proveedor, porcentaje = 5 } = {})
     } catch {
       summary.piezas += numeric(item?.cantidad ?? item?.cant)
     }
-    summary.costoTotal += calculateCost(item, { proveedor, porcentaje }).costoFinal
+    summary.costoTotal += calculateCost({ ...item, costo_unitario: capturedPieceCost(item) }, { proveedor, porcentaje }).costoFinal * numeric(item?.cantidad ?? item?.cant)
   }
 
   summary.cajas = round(summary.cajas)

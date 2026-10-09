@@ -22,6 +22,7 @@ router.get('/', async (req, res) => {
                     hi.descripcion_original,
                     hi.cantidad,
                     hi.costo_unitario,
+                    hi.costo_es_por_pieza,
                     hi.es_paquete,
                     hi.piezas_por_paquete,
                     hi.aplica_iva,

@@ -515,6 +515,7 @@ test('lets only an administrator generate and consume a link code without forwar
     .send({
       codigo_vinculo: 'signed-link-code',
       nombre_sucursal: 'Sucursal Norte',
+      automatico: true,
       central_fingerprint: 'a'.repeat(64),
       ip: '203.0.113.20',
       hostname: 'manual-central',

@@ -27,6 +27,8 @@ function createBranchCatalogRouter({ service = createBranchCatalogService() } = 
   router.get('/recepcion', auth, authorize({ module: 'recepciones', action: 'read' }), asyncHandler(async (req, res) => {
     const result = await service.resolveForReception({
       code: req.query?.code,
+      supplierCode: req.query?.supplierCode,
+      name: req.query?.name,
       includePrices: canManageReception(req.user),
     });
     res.json({ success: true, data: result });

@@ -12,7 +12,13 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) clearSession()
+    const session = readSession()
+    // An old in-flight request must not sign out a newer login in another tab.
+    if (error.response?.status === 401
+      && session
+      && error.config?.headers?.Authorization === `Bearer ${session.token}`) {
+      clearSession()
+    }
     return Promise.reject(error)
   },
 )

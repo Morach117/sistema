@@ -39,6 +39,8 @@ import LoadingState from '@/components/ui/LoadingState'
 import {
   calculateCost,
   calculatePresentation,
+  calculatePresentationCost,
+  capturedPieceCost,
   displayNumber,
   invoicePhysicalDifference,
   priceComparison,
@@ -120,23 +122,30 @@ async function copyCode(code) {
   if (!copied) throw new Error('No se pudo copiar el código.')
 }
 
-function BranchCatalogLookup({ code, isReceptionAdmin, onSelectCode, disabled }) {
-  const normalizedCode = String(code || '').trim()
-  const canQuery = Boolean(normalizedCode && normalizedCode !== 'FALTANTE' && normalizedCode !== 'DEVOLUCION')
+function BranchCatalogLookup({ code, supplierCode, name, itemId, isReceptionAdmin, onSelectCode, disabled }) {
+  const [search, setSearch] = useState('')
+  const [debouncedSearch] = useDebounce(search.trim(), 450)
+  const normalizedCode = ['FALTANTE', 'DEVOLUCION'].includes(String(code || '').trim().toUpperCase()) ? '' : String(code || '').trim()
+  const automaticLookup = useMemo(() => ({ code: normalizedCode, supplierCode: String(supplierCode || '').trim(), name: String(name || '').trim() }), [normalizedCode, supplierCode, name])
+  const [debouncedAutomaticLookup] = useDebounce(automaticLookup, 450)
+  const lookup = debouncedSearch
+    ? { code: debouncedSearch, supplierCode: debouncedSearch, name: debouncedSearch }
+    : debouncedAutomaticLookup
+  const canQuery = Boolean(lookup.code || lookup.supplierCode || lookup.name.length >= 3)
   const [copyMessage, setCopyMessage] = useState('')
   const branchCatalog = useQuery({
-    queryKey: ['catalogo-sucursales-recepcion', normalizedCode],
+    queryKey: ['catalogo-sucursales-recepcion', lookup],
     enabled: canQuery,
     staleTime: 60_000,
     retry: false,
     queryFn: async () => {
-      const response = await api.get('/api/catalogo-sucursales/recepcion', { params: { code: normalizedCode } })
+      const response = await api.get('/api/catalogo-sucursales/recepcion', { params: lookup })
       return Array.isArray(response.data?.data?.entries) ? response.data.data.entries : []
     },
   })
   const entries = branchCatalog.data || []
   const queryMessage = !canQuery
-    ? 'Asigna una clave SICAR para consultar otras sucursales.'
+    ? 'Escribe un código o al menos tres caracteres del nombre.'
     : branchCatalog.isError
       ? (branchCatalog.error?.response?.data?.error || 'No se pudo consultar las sucursales conectadas.')
       : branchCatalog.isSuccess && entries.length === 0
@@ -160,6 +169,17 @@ function BranchCatalogLookup({ code, isReceptionAdmin, onSelectCode, disabled })
           <Waypoints aria-hidden="true" className="h-4 w-4" /> Sucursales conectadas
           <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4" />
         </summary>
+      <label htmlFor={`branch-search-${itemId}`} className="mt-2 block text-xs font-semibold text-muted-foreground">Buscar en sucursales</label>
+      <input
+        id={`branch-search-${itemId}`}
+        type="search"
+        value={search}
+        maxLength={120}
+        onChange={(event) => { setSearch(event.target.value); setCopyMessage('') }}
+        placeholder="Código de proveedor, barras o nombre"
+        className="mt-1 min-h-10 w-full rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <p className="mt-1 text-xs text-muted-foreground">{search ? 'Elige la coincidencia que corresponda al artículo.' : 'Consulta automática por clave, código de proveedor y nombre.'}</p>
       <div className="flex items-center justify-end gap-2">
         {branchCatalog.isFetching
           ? <Loader2 aria-label="Consultando sucursales" className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -168,8 +188,11 @@ function BranchCatalogLookup({ code, isReceptionAdmin, onSelectCode, disabled })
       {entries.length > 0 && (
         <div className="mt-2 space-y-1.5">
           {entries.map((entry) => (
-            <div key={`${entry.sucursalId}-${entry.codigoBarras}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5">
-              <span className="text-xs font-medium text-muted-foreground">{entry.sucursal}</span>
+            <div key={`${entry.sucursalId}-${entry.claveSicar || ''}-${entry.codigoBarras}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-muted-foreground">{entry.sucursal}</span>
+                {entry.descripcion && <p className="text-xs text-foreground">{entry.descripcion}</p>}
+              </div>
               <div className="flex items-center gap-1.5">
                 {isReceptionAdmin && Number.isFinite(Number(entry.precioVenta)) && <span className="text-xs font-semibold text-success dark:text-success">{formatMoney(entry.precioVenta)}</span>}
                 <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => copyBarcode(entry)} className="h-8 gap-1.5 px-2 font-mono text-xs font-semibold" aria-label={`Copiar y usar código ${entry.codigoBarras} de ${entry.sucursal}`}>
@@ -417,7 +440,7 @@ export default function Recepciones() {
     proveedor: remisionDetails?.proveedor,
     cantidad: editor.getDraftField(item.id, 'cantidad', item.cant ?? item.cantidad ?? 0),
     cant: editor.getDraftField(item.id, 'cantidad', item.cant ?? item.cantidad ?? 0),
-    costo_unitario: editor.getDraftField(item.id, 'costo_unitario', item.costo_unitario ?? item.costo ?? 0),
+    costo_unitario: editor.getDraftField(item.id, 'costo_unitario', capturedPieceCost(item)),
     clave_final: editor.getDraftField(item.id, 'clave_final', item.clave_final || item.clave_sicar || ''),
     existencia_lapiz: editor.getDraftField(item.id, 'existencia_lapiz', item.existencia_lapiz ?? 0),
     es_paquete: editor.getDraftField(item.id, 'es_paquete', item.es_paquete ?? 0),
@@ -769,6 +792,7 @@ export default function Recepciones() {
                     difference = null
                   }
                   const cost = isReceptionAdmin ? calculateCost(item, { proveedor: remisionDetails.proveedor, porcentaje: DISCOUNT_PERCENT }) : null
+                  const presentationCost = isReceptionAdmin && presentation ? calculatePresentationCost(item, cost.costoFinal) : null
                   const rejected = Number(item.revision_pendiente) === 2
                   const missing = String(item.clave_final || item.clave_sicar || '').trim().toUpperCase() === 'FALTANTE'
                   const discountLabel = isReceptionAdmin
@@ -786,7 +810,7 @@ export default function Recepciones() {
                   const comparison = isReceptionAdmin ? priceComparison({
                     ...item,
                     precioVenta: item.precio_venta_sistema ?? item.precioVenta,
-                  }, cost.costoFinal) : null
+                  }, presentationCost?.costoPresentacion ?? cost.costoFinal) : null
                   const unit = presentation?.esPaquete ? 'cajas' : 'piezas'
                   const differenceSign = difference?.diferencia > 0 ? '+' : ''
                   return (
@@ -829,6 +853,9 @@ export default function Recepciones() {
                           </div>
                           <BranchCatalogLookup
                             code={item.clave_final || item.clave_sicar || item.cod_prov}
+                            supplierCode={item.cod_prov}
+                            name={item.desc}
+                            itemId={item.id}
                             isReceptionAdmin={isReceptionAdmin}
                             disabled={finalised}
                             onSelectCode={(selectedCode) => {
@@ -861,7 +888,7 @@ export default function Recepciones() {
                           </label>
                           {Boolean(Number(item.es_paquete)) && <label className="block text-xs font-semibold text-muted-foreground">
                             Piezas por caja
-                            <input aria-label={`Piezas por caja ${item.desc}`} type="number" min="1" value={item.piezas_por_paquete} disabled={finalised || !Number(item.es_paquete)} onChange={(event) => editor.setDraftField(item.id, 'piezas_por_paquete', event.target.value)} onBlur={(event) => editor.saveField(item.id, 'piezas_por_paquete', event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-foreground disabled:opacity-50" />
+                            <input aria-label={`Piezas por caja ${item.desc}`} type="number" min="1" value={item.piezas_por_paquete} disabled={finalised || !Number(item.es_paquete)} onChange={(event) => editor.setDraftField(item.id, 'piezas_por_paquete', event.target.value)} onBlur={(event) => updateField(item.id, 'piezas_por_paquete', event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-input bg-background px-2 text-center text-foreground disabled:opacity-50" />
                           </label>}
                           </div>
                           {presentation ? (
@@ -876,7 +903,7 @@ export default function Recepciones() {
                           <Button type="button" variant="outline" disabled={editor.hasPending} onClick={() => setPriceNoticeItem(item)} aria-label={`Avisar aumento de precio de ${item.desc}`} className="min-h-11 w-full gap-2 text-sm"><TrendingUp aria-hidden="true" className="h-4 w-4 shrink-0" />Avisar aumento de precio</Button>
                           <div className="reception-costs grid grid-cols-2 items-end gap-3">
                             <label className="block text-xs font-semibold text-muted-foreground">
-                              Costo capturado
+                              Costo capturado por pieza
                               <input
                                 aria-label={`COSTO FINAL ${item.desc}`}
                                 type="number"
@@ -890,10 +917,12 @@ export default function Recepciones() {
                               />
                             </label>
                             <div className="rounded-lg bg-primary/5 px-4 py-3">
-                              <p className="text-base font-semibold tabular-nums text-primary">Costo neto {formatMoney(cost.costoFinal)}</p>
+                              <p className="text-base font-semibold tabular-nums text-primary">Costo neto por {presentationCost?.unidad || 'pieza'} {presentationCost ? formatMoney(presentationCost.costoPresentacion) : '—'}</p>
+                              {presentation?.esPaquete && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Capturado: {formatMoney(cost.costoBase)} × {displayNumber(presentation.piezasPorPaquete)} piezas = {formatMoney(calculatePresentationCost(item, cost.costoBase).costoPresentacion)} por caja</p>}
                               <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><span>{ivaLabel}</span>{cost.descuento.aplica ? ` · −${displayNumber(cost.descuento.porcentaje)}%` : ''}</p>
                             </div>
                           </div>
+                          {presentation?.esPaquete && Number(item.costo_es_por_pieza) !== 1 && <p className="text-xs text-muted-foreground">El costo anterior de la caja se muestra convertido a costo por pieza. Verifícalo si la captura original ya era por pieza.</p>}
                           <details className="reception-secondary-details">
                             <summary className="flex min-h-10 cursor-pointer items-center justify-between gap-2 text-sm text-muted-foreground">Ver precios de referencia<ChevronDown aria-hidden="true" className="h-4 w-4" /></summary>
                             <p className="mb-3 text-xs text-muted-foreground">{discountLabel}</p>

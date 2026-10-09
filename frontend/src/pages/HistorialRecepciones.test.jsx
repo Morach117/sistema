@@ -132,6 +132,7 @@ it('keeps a limited history session read only while exposing detail, notes and a
   expect(within(detail).getByText(/Descuento: automático desde XML/i)).toBeVisible()
   expect(within(detail).getByText(/En reclamación/i)).toBeVisible()
   expect(within(detail).getByLabelText(/cantidad de Marcador azul/i)).toBeDisabled()
+  expect(within(detail).getByLabelText(/costo por pieza de Marcador azul/i)).toHaveValue(3)
   expect(within(detail).queryByRole('button', { name: /exportar excel/i })).not.toBeInTheDocument()
   expect(within(detail).queryByRole('button', { name: /guardar nota/i })).not.toBeInTheDocument()
   expect(within(detail).queryByRole('button', { name: /eliminar/i })).not.toBeInTheDocument()

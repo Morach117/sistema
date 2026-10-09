@@ -119,3 +119,31 @@ test('employee may save quantity but cannot make administrative reception change
     database.getConnection = originalGetConnection;
   }
 });
+
+test('employee can change a legacy box configuration while the service normalizes cost without disclosing it', async () => {
+  const originalGetConnection = database.getConnection;
+  const updates = [];
+  const audit = [];
+  database.getConnection = async () => ({
+    async beginTransaction() {},
+    async execute(sql, params) {
+      const normalized = sql.replace(/\s+/g, ' ').trim();
+      if (/^SELECT/.test(normalized)) return [[{ id: 8, remision_id: 12, estado: 'PENDIENTE', current_value: 12, costo_unitario: 120, costo_es_por_pieza: null, es_paquete: 1, piezas_por_paquete: 12 }], []];
+      if (/^UPDATE historial_items/.test(normalized)) updates.push({ sql: normalized, params });
+      if (/^INSERT INTO recepcion_bitacora/.test(normalized)) audit.push(params);
+      return [{ affectedRows: 1, insertId: 90 }, []];
+    },
+    async commit() {}, async rollback() {}, release() {},
+  });
+  try {
+    const response = await request(buildApp()).post('/api/recepciones/actualizar_campo')
+      .set('Authorization', `Bearer ${token()}`)
+      .send({ id_item: 8, campo: 'piezas_por_paquete', valor: 6 });
+    assert.equal(response.status, 200, response.text);
+    assert.deepEqual(updates, [{ sql: 'UPDATE historial_items SET `piezas_por_paquete` = ?, `costo_unitario` = ?, `costo_es_por_pieza` = 1 WHERE id = ?', params: [6, 10, 8] }]);
+    assert.ok(audit.some((params) => params[3] === 'costo_unitario' && params[4] === '120' && params[5] === '10'));
+    assert.doesNotMatch(JSON.stringify(response.body), /costo|precio/i);
+  } finally {
+    database.getConnection = originalGetConnection;
+  }
+});

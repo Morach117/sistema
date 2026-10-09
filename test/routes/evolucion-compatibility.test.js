@@ -127,3 +127,22 @@ test('leaves legitimate legacy taxable rows unchanged when no safe XML signature
     numero_remision: 'MAN8'
   });
 });
+
+test('price history exposes the stored per-piece convention while preserving legacy NULL', async () => {
+  const rows = [
+    { id: 9, costo_unitario: 10, costo_es_por_pieza: 1, es_paquete: 1, piezas_por_paquete: 12, proveedor: 'MANUAL' },
+    { id: 8, costo_unitario: 120, costo_es_por_pieza: null, es_paquete: 1, piezas_por_paquete: 12, proveedor: 'MANUAL' },
+  ];
+  const app = express();
+  app.use('/api/evolucion-precios', loadRouterWithDatabase({ async execute(sql) {
+    assert.match(sql, /hi\.costo_es_por_pieza/);
+    return [rows, []];
+  } }));
+  const response = await request(app).get('/api/evolucion-precios?buscar_codigo=SKU-8')
+    .set('Authorization', `Bearer ${authToken()}`);
+  assert.equal(response.status, 200, response.text);
+  assert.deepEqual(response.body.data.map(({ costo_unitario, costo_es_por_pieza }) => ({ costo_unitario, costo_es_por_pieza })), [
+    { costo_unitario: 10, costo_es_por_pieza: 1 },
+    { costo_unitario: 120, costo_es_por_pieza: null },
+  ]);
+});

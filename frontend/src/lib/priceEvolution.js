@@ -12,6 +12,7 @@ export function buildPriceEvolution(raw) {
     const cost = calculateCost(item, { proveedor: provider })
     const pieces = Number.parseFloat(item.piezas_por_paquete) || 1
     const packaged = enabled(item.es_paquete)
+    const costIsPerPiece = enabled(item.costo_es_por_pieza)
     return {
       item,
       provider,
@@ -19,7 +20,7 @@ export function buildPriceEvolution(raw) {
       pieces,
       packaged,
       date: String(item.fecha_carga || '').split(' ')[0],
-      unitCost: packaged && pieces > 1 ? cost.costoFinal / pieces : cost.costoFinal,
+      unitCost: packaged && pieces > 1 && !costIsPerPiece ? cost.costoFinal / pieces : cost.costoFinal,
     }
   })
 

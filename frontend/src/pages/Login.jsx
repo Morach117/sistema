@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import api from '@/lib/api'
 import { saveSession } from '@/auth/session'
+import { defaultPathFor } from '@/auth/permissions'
+import { useSession } from '@/auth/useSession'
 import { BookMarked, AlertCircle, Loader2, ArrowRight, Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import ThemeToggle from '@/components/layout/ThemeToggle'
@@ -14,6 +16,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
+  const session = useSession()
+  const sessionPath = session ? defaultPathFor(session.user) : '/login'
   const handleLogin = async (e) => {
     e.preventDefault()
     setLoading(true)
@@ -22,7 +26,7 @@ export default function Login() {
       const res = await api.post('/api/auth/login', { usuario, password })
       if (res.data.success) {
         saveSession({ token: res.data.token, user: res.data.user })
-        navigate('/dashboard')
+        navigate(defaultPathFor(res.data.user), { replace: true })
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Error de conexión con el servidor')
@@ -30,6 +34,7 @@ export default function Login() {
       setLoading(false)
     }
   }
+  if (sessionPath !== '/login') return <Navigate to={sessionPath} replace />
   return (
     <div className="login-workspace">
       <header className="login-brand"><span className="operation-icon"><BookMarked aria-hidden="true" className="h-5 w-5" /></span><span>Papelería Yazmín</span><div className="ml-auto"><ThemeToggle /></div></header>

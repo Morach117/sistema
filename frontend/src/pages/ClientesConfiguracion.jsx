@@ -29,6 +29,7 @@ export default function ClientesConfiguracion() {
   const [nodeName, setNodeName] = useState('')
   const [visibleName, setVisibleName] = useState('')
   const [selectedCentralFingerprint, setSelectedCentralFingerprint] = useState('')
+  const [linkCode, setLinkCode] = useState('')
   const statusQuery = useQuery({
     queryKey: ['clientes-sync-estado'],
     queryFn: async () => (await api.get('/api/clientes-sync/estado')).data.data,
@@ -39,14 +40,18 @@ export default function ClientesConfiguracion() {
     },
   })
   const pair = useMutation({
-    mutationFn: async ({ fingerprint }) => (await api.post('/api/clientes-sync/emparejar', {
+    mutationFn: async ({ fingerprint, code }) => (await api.post('/api/clientes-sync/emparejar', {
       nombre_sucursal: statusQuery.data?.sucursal?.nombre,
       central_fingerprint: fingerprint,
-      automatico: true,
+      codigo_vinculo: code.trim(),
     })).data.data,
     onSuccess: () => {
+      setLinkCode('')
       queryClient.invalidateQueries({ queryKey: ['clientes-sync-estado'] })
     },
+  })
+  const pairingCode = useMutation({
+    mutationFn: async () => (await api.post('/api/clientes-sync/codigo-vinculo')).data.data,
   })
   const configure = useMutation({
     mutationFn: async ({ rol_nodo = nodeRole, nombre = nodeName } = {}) => (await api.put('/api/clientes-sync/configuracion', {
@@ -154,6 +159,13 @@ export default function ClientesConfiguracion() {
 
             {role === 'central' ? (
               <div className="grid gap-3">
+                <div className="grid gap-3 rounded-xl border border-border p-4">
+                  <p className="font-semibold">Autorizar una nueva sucursal</p>
+                  <p className="text-sm text-muted-foreground">Genera un código temporal y compártelo con el administrador de la sucursal que vas a vincular. Es válido durante 10 minutos.</p>
+                  <Button type="button" variant="outline" disabled={pairingCode.isPending} onClick={() => pairingCode.mutate()}>Generar código de vínculo</Button>
+                  {pairingCode.data?.code && <label className={labelClass}>Código de vínculo<textarea className={`${fieldClass} min-h-24 break-all`} readOnly value={pairingCode.data.code} onFocus={(event) => event.target.select()} /></label>}
+                  {pairingCode.error && <p role="alert" className="text-sm font-medium text-destructive">{errorMessage(pairingCode.error, 'No se pudo generar el código de vínculo.')}</p>}
+                </div>
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-success/25 bg-success/10 p-3">
                   <div><p className="font-semibold">Equipos vinculados</p><p className="text-xs text-muted-foreground">Se actualiza cuando cada sucursal se sincroniza.</p></div>
                   <span className="rounded-full bg-background px-3 py-1 text-sm font-semibold tabular-nums">{linkedBranches.length}</span>
@@ -175,7 +187,7 @@ export default function ClientesConfiguracion() {
                       </li>
                     ))}
                   </ul>
-                ) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Aún no hay sucursales vinculadas. Las sucursales de esta red pueden seleccionarte y conectarse directamente.</p>}
+                ) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Aún no hay sucursales vinculadas. Autoriza cada sucursal con un código temporal de esta Central.</p>}
               </div>
             ) : (
               <div className="grid gap-3">
@@ -234,10 +246,15 @@ export default function ClientesConfiguracion() {
                     </div>
                   )}
                 </section>
-                <Button type="button" onClick={() => pair.mutate({ fingerprint: selectedCentralFingerprint })} disabled={!selectedCentral || linkBusy}>
+                {!linked && <label className={labelClass}>
+                  2. Código de vínculo de la Central
+                  <textarea className={`${fieldClass} min-h-24`} value={linkCode} onChange={(event) => setLinkCode(event.target.value)} disabled={linkBusy} placeholder="Pega el código temporal generado en la Central seleccionada" autoComplete="off" spellCheck={false} />
+                  <span className="text-xs font-normal text-muted-foreground">Solicítalo al administrador de esa Central. Se requiere una sola vez para autorizar esta sucursal.</span>
+                </label>}
+                {linked ? <p className="text-sm text-muted-foreground">Esta sucursal ya está autorizada. La sincronización y la reconexión se realizan automáticamente.</p> : <Button type="button" onClick={() => pair.mutate({ fingerprint: selectedCentralFingerprint, code: linkCode })} disabled={!selectedCentral || !linkCode.trim() || linkBusy}>
                   {pair.isPending ? <RefreshCw aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" /> : <ChevronRight aria-hidden="true" className="mr-2 h-4 w-4" />}
                   Conectar con la Central seleccionada
-                </Button>
+                </Button>}
                 {pair.error && <p role="alert" className="text-sm font-medium text-destructive">{errorMessage(pair.error, 'No se pudo vincular la sucursal.')}</p>}
               </div>
             )}
