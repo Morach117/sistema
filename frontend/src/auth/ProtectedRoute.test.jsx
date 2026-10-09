@@ -86,7 +86,7 @@ function renderPage(element, adapter) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      {element}
+      <MemoryRouter>{element}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -149,6 +149,7 @@ describe('ProtectedRoute', () => {
     '/catalogo',
     '/evolucion-precios',
     '/usuarios',
+    '/avisos-precios',
   ])('guards the real %s application route', async (path) => {
     saveSession({ token: 'signed-token', user: employee(['dashboard']) })
 

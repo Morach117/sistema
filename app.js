@@ -45,6 +45,7 @@ function createApp({
   clientDiscoveryService,
   clientRemoteDiscoveryService,
   branchCatalogService,
+  priceNoticeService,
   apiPort = Number(process.env.PORT || 3000),
   readinessCheck = defaultReadinessCheck,
   readinessAccess = isLoopbackReadinessRequest,
@@ -53,6 +54,7 @@ function createApp({
   const app = express();
   const allowedOrigins = new Set(corsOrigins);
   const readinessProbe = createReadinessProbe(readinessCheck, readinessCacheMs);
+  const prices = priceNoticeService || require('./services/price-notice-service').createPriceNoticeService();
 
   app.disable('x-powered-by');
   app.use(requestContext);
@@ -94,10 +96,15 @@ function createApp({
   app.use('/api/usuarios', require('./routes/usuarios'));
   app.use('/api/traspasos', require('./routes/traspasos'));
   app.use('/api/recepciones', require('./routes/recepciones'));
+  app.use('/api/avisos-precios', require('./routes/avisos-precios').createPriceNoticesRouter({ service: prices }));
   app.use('/api/historial-recepciones', require('./routes/historial-recepciones'));
   app.use('/api/clientes', require('./routes/clientes'));
   app.use('/api/clientes-sync', require('./routes/clientes-sync').createClientesSyncRouter({
-    syncService: clientSyncService,
+    syncService: clientSyncService || require('./services/client-sync-service').createClientSyncService({
+      priceNoticeService: prices,
+      discoveryService: clientDiscoveryService,
+      remoteDiscoveryService: clientRemoteDiscoveryService,
+    }),
     discoveryService: clientDiscoveryService,
     remoteDiscoveryService: clientRemoteDiscoveryService,
     apiPort,

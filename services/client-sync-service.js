@@ -16,6 +16,7 @@ const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DEFAULT_BATCH_LIMIT = 100;
 const MAX_BATCH_LIMIT = 500;
 const DEFAULT_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const MAX_SYNC_ENVELOPE_BYTES = 1_000_000;
 
 class ClientSyncError extends Error {
   constructor(message, status = 422) {
@@ -56,6 +57,26 @@ function signEnvelope({ payload, privateKey } = {}) {
   objectValue(payload);
   const signature = sign(null, Buffer.from(canonicalJson(payload), 'utf8'), privateKey);
   return { payload, signature: signature.toString('base64url') };
+}
+
+function fitSyncOperationPrefix(payload, operations) {
+  // Every Ed25519 signature is 86 base64url characters, so this is the exact
+  // transport size before signing, including JSON escaping and UTF-8 bytes.
+  const fits = () => Buffer.byteLength(JSON.stringify({
+    payload, signature: 'A'.repeat(86),
+  }), 'utf8') <= MAX_SYNC_ENVELOPE_BYTES;
+  payload.operations = [];
+  if (!fits()) {
+    throw new ClientSyncError('El contenido de sincronización supera el tamaño permitido.');
+  }
+  for (const operation of operations) {
+    payload.operations.push(operation);
+    if (!fits()) {
+      payload.operations.pop();
+      break;
+    }
+  }
+  return payload.operations.length;
 }
 
 function verifySignedEnvelope({
@@ -281,6 +302,7 @@ function createSqlSyncStore({ database = require('../config/database'), executor
     throw new TypeError('Se requiere una conexión de base de datos válida.');
   }
   return {
+    executor,
     async readConfiguration({ allowMissing = false, forUpdate = false } = {}) {
       const [rows] = await executor.execute(
         `SELECT configuracion.sucursal_id, configuracion.rol_nodo,
@@ -722,6 +744,7 @@ function createClientSyncService({
   credentialTtlMs = 90 * 24 * 60 * 60 * 1000,
   discoveryService,
   remoteDiscoveryService,
+  priceNoticeService,
   transport,
   fetchFn = globalThis.fetch,
   transportTimeoutMs = 5_000,
@@ -1145,6 +1168,14 @@ function createClientSyncService({
       const credential = usesCurrentCredential
         ? nextCredential(configuration, branchId, lockedBranch.publicKey)
         : lockedBranch.credential;
+      const priceSync = priceNoticeService && payload.priceSync != null
+        ? await priceNoticeService.acceptSync({
+          data: payload.priceSync,
+          branchId,
+          allowNew: usesCurrentCredential,
+          executor: transaction.executor,
+        })
+        : undefined;
       const acknowledgedOperationIds = [];
       for (const operation of operations) {
         await applyIncomingOperation({
@@ -1159,7 +1190,7 @@ function createClientSyncService({
         await transaction.saveBranchCredential({ branchId, credential });
       }
       const outgoing = await transaction.listOperationsAfter(lastReceivedCursor, batchLimit);
-      return { acknowledgedOperationIds, outgoing, credential };
+      return { acknowledgedOperationIds, outgoing, credential, priceSync };
     }, requestId);
     const nextCursor = transactionResult.outgoing.reduce(
       (maximum, operation) => Math.max(maximum, operation.cursorLocal),
@@ -1178,6 +1209,7 @@ function createClientSyncService({
         operations: transactionResult.outgoing,
         nextCursor,
         credential: transactionResult.credential,
+        ...(transactionResult.priceSync !== undefined ? { priceSync: transactionResult.priceSync } : {}),
       },
     });
   }
@@ -1240,20 +1272,39 @@ function createClientSyncService({
     if (endpoint.centralFingerprint !== configuration.central_fingerprint) {
       throw new ClientSyncError('La central descubierta no coincide con la huella vinculada.', 401);
     }
-    const pending = await store.listPendingOperations(branchId, batchLimit);
+    const queued = await store.listPendingOperations(branchId, batchLimit);
+    let priceSync = priceNoticeService
+      ? await priceNoticeService.buildSyncRequest({ configuration })
+      : undefined;
     const requestId = uuid(createUuid(), 'La solicitud');
+    const requestPayload = {
+      version: 1,
+      type: 'clientes-sync-request',
+      requestId,
+      issuedAt: now(),
+      branchId,
+      credential: configuration.sucursal_credential,
+      lastReceivedCursor: Number(configuration.ultimo_cursor_recibido || 0),
+      ...(priceSync !== undefined ? { priceSync } : {}),
+    };
+    const normalizedOperations = queued.map(mapOperationRow);
+    let sentCount = fitSyncOperationPrefix(requestPayload, normalizedOperations);
+    if (queued.length && !sentCount && priceSync?.operations?.length) {
+      // Keep price operations in their outbox for the next round when a large
+      // customer operation needs the space; the price receive cursor still travels.
+      priceSync = { ...priceSync, operations: [] };
+      requestPayload.priceSync = priceSync;
+      sentCount = fitSyncOperationPrefix(requestPayload, normalizedOperations);
+    }
+    if (queued.length && !sentCount) {
+      throw new ClientSyncError(
+        'La primera operación pendiente de clientes supera el tamaño permitido de sincronización. Revisa sus datos antes de volver a intentar.'
+      );
+    }
+    const pending = queued.slice(0, sentCount);
     const envelope = signEnvelope({
       privateKey: configuration.sucursal_private_key,
-      payload: {
-        version: 1,
-        type: 'clientes-sync-request',
-        requestId,
-        issuedAt: now(),
-        branchId,
-        credential: configuration.sucursal_credential,
-        lastReceivedCursor: Number(configuration.ultimo_cursor_recibido || 0),
-        operations: pending.map(mapOperationRow),
-      },
+      payload: requestPayload,
     });
     const responseEnvelope = await (transport || defaultTransport)(
       endpoint,
@@ -1296,6 +1347,11 @@ function createClientSyncService({
     const nextCursor = boundedInteger(Number(response.nextCursor), 'El cursor de respuesta');
     let conflicts = 0;
     await store.transaction(async (transaction) => {
+      if (priceNoticeService && response.priceSync != null) {
+        // Price creation and confirmation lock configuration before notices.
+        // Use the same order while applying a background synchronization.
+        await transaction.readConfiguration({ forUpdate: true });
+      }
       for (const operation of incoming) {
         const result = await applyIncomingOperation({
           store: transaction,
@@ -1304,6 +1360,14 @@ function createClientSyncService({
           createUuid,
         });
         if (result.conflict) conflicts += 1;
+      }
+      if (priceNoticeService && response.priceSync != null) {
+        await priceNoticeService.applySyncResponse({
+          data: response.priceSync,
+          sent: priceSync,
+          configuration,
+          executor: transaction.executor,
+        });
       }
       await transaction.markOperationsSynced(acknowledgements);
       await transaction.saveLocalSyncState({

@@ -10,12 +10,15 @@ function createNetworkServices({ apiPort, database }) {
   const { createTailscaleDiscoveryService } = require('./services/client-tailscale-discovery-service');
   const { createClientSyncService, createSqlSyncStore } = require('./services/client-sync-service');
   const { createBranchCatalogService } = require('./services/branch-catalog-service');
+  const { createPriceNoticeService } = require('./services/price-notice-service');
+  const priceNoticeService = createPriceNoticeService({ database });
   const clientDiscoveryService = createClientDiscoveryService({ apiPort });
   const clientRemoteDiscoveryService = createTailscaleDiscoveryService({ apiPort });
   const clientSyncService = createClientSyncService({
     store: createSqlSyncStore({ database }),
     discoveryService: clientDiscoveryService,
     remoteDiscoveryService: clientRemoteDiscoveryService,
+    priceNoticeService,
   });
   const branchCatalogService = createBranchCatalogService({
     remoteDiscoveryService: clientRemoteDiscoveryService,
@@ -27,6 +30,7 @@ function createNetworkServices({ apiPort, database }) {
     clientRemoteDiscoveryService,
     clientSyncService,
     branchCatalogService,
+    priceNoticeService,
     services: [clientDiscoveryService, clientRemoteDiscoveryService, clientSyncService],
   };
 }
@@ -107,6 +111,7 @@ async function startServer({
       clientDiscoveryService: createdNetworkServices.clientDiscoveryService,
       clientRemoteDiscoveryService: createdNetworkServices.clientRemoteDiscoveryService,
       branchCatalogService: createdNetworkServices.branchCatalogService,
+      priceNoticeService: createdNetworkServices.priceNoticeService,
       apiPort: config.port,
     }).listen(config.port);
     const stopNetworkServices = networkServices.map((service) => superviseNetworkService(service, {

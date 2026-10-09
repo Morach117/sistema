@@ -2,7 +2,8 @@ export function canAccess(user, module) {
   if (!user || !module) return false
   if (user.rol === 'admin') return true
   if (ADMIN_ONLY_MODULES.has(module)) return false
-  return Array.isArray(user.permisos) && user.permisos.includes(module)
+  const permission = module === 'avisos-precios' ? 'recepciones' : module
+  return Array.isArray(user.permisos) && user.permisos.includes(permission)
 }
 
 const ADMIN_ONLY_MODULES = new Set(['clientes-configuracion'])
@@ -24,6 +25,7 @@ const ROUTABLE_MODULES = new Set([
   'traspasos',
   'captura',
   'recepciones',
+  'avisos-precios',
   'historial-recepciones',
   'reclamaciones',
   'catalogo',

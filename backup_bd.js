@@ -191,7 +191,7 @@ async function inspectBackupSource(config, { createConnection = mysql.createConn
     const connection = await createConnection(config);
     try {
         const [identityRows] = await connection.query(
-            'SELECT @@port AS port, DATABASE() AS database'
+            'SELECT @@port AS port, DATABASE() AS `database`'
         );
         const [tableRows] = await connection.query(
             `SELECT TABLE_NAME AS tableName, ENGINE AS engine

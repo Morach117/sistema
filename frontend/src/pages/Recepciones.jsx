@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'use-debounce'
+import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Save,
   Search,
   Trash2,
+  TrendingUp,
   Upload,
   Waypoints,
   X,
@@ -43,6 +45,7 @@ import {
   validateReceptionItems,
 } from '@/features/recepciones/receptionCalculations'
 import { useReceptionEditor } from '@/features/recepciones/useReceptionEditor'
+import CreatePriceNoticeDialog from '@/features/precios/CreatePriceNoticeDialog'
 import '@/styles/recepciones.css'
 
 const PROVIDERS = [
@@ -364,6 +367,7 @@ export default function Recepciones() {
   const [showAllIssues, setShowAllIssues] = useState(false)
   const [receptionSearch, setReceptionSearch] = useState('')
   const [articleSearch, setArticleSearch] = useState('')
+  const [priceNoticeItem, setPriceNoticeItem] = useState(null)
   const editor = useReceptionEditor(selectedRemision)
 
   const { data: remisiones = [], isLoading: loadingList } = useQuery({
@@ -593,6 +597,7 @@ export default function Recepciones() {
   }
 
   return (
+    <>
     <Dialog
       open={showUploadModal}
       onOpenChange={(open) => {
@@ -610,6 +615,8 @@ export default function Recepciones() {
             <h1 className="workspace-title">Recepciones</h1>
             <p className="workspace-description">De la factura al inventario. Revisa lo que llegó y prepara la carga a SICAR.</p>
           </div>
+          <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="min-h-11 gap-2"><Link to="/avisos-precios"><TrendingUp aria-hidden="true" className="h-4 w-4" />Ver avisos de precios</Link></Button>
           {isReceptionAdmin && (
             <DialogTrigger asChild>
               <Button className="min-h-11 gap-2 font-semibold">
@@ -617,6 +624,7 @@ export default function Recepciones() {
               </Button>
             </DialogTrigger>
           )}
+          </div>
         </header>
 
         <ol aria-label="Pasos de recepción" className="reception-steps">
@@ -865,6 +873,7 @@ export default function Recepciones() {
                         </section>
 
                         {isReceptionAdmin && <section role="group" aria-label={`Decisión y precios de ${item.desc}`} className="reception-prices min-w-0 space-y-3">
+                          <Button type="button" variant="outline" disabled={editor.hasPending} onClick={() => setPriceNoticeItem(item)} aria-label={`Avisar aumento de precio de ${item.desc}`} className="min-h-11 w-full gap-2 text-sm"><TrendingUp aria-hidden="true" className="h-4 w-4 shrink-0" />Avisar aumento de precio</Button>
                           <div className="reception-costs grid grid-cols-2 items-end gap-3">
                             <label className="block text-xs font-semibold text-muted-foreground">
                               Costo capturado
@@ -1043,5 +1052,7 @@ export default function Recepciones() {
         </form>
       </DialogContent>
     </Dialog>
+    {priceNoticeItem && <CreatePriceNoticeDialog key={priceNoticeItem.id} item={priceNoticeItem} onClose={() => setPriceNoticeItem(null)} />}
+    </>
   )
 }

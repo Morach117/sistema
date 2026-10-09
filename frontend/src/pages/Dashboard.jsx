@@ -5,6 +5,7 @@ import { canAccess } from '@/auth/permissions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Box, TrendingUp, AlertOctagon, ScanBarcode, CheckCircle2, ArrowRight, Loader2, PackageOpen, Users, Clock3 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import PriceNoticesSummary from '@/features/precios/PriceNoticesSummary'
 import '@/styles/operations.css'
 
 const shortcuts = [
@@ -49,6 +50,7 @@ export default function Dashboard() {
         {canViewReclamaciones && <Card className="workspace-panel overflow-hidden"><CardHeader className="operation-panel-heading"><div className="flex flex-wrap items-center justify-between gap-3"><CardTitle className="flex items-center gap-2 text-base"><AlertOctagon aria-hidden="true" className="h-4 w-4 text-warning" />Por revisar</CardTitle><Link to="/reclamaciones" className="operation-text-link">Ver reclamaciones <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></Link></div><p className="text-xs text-muted-foreground">Folios con artículos pendientes de rectificar.</p></CardHeader><CardContent className="p-0">{reclamaciones?.length > 0 ? <ul className="max-h-80 divide-y divide-border overflow-y-auto">{reclamaciones.map((reclamacion) => <li key={reclamacion.id}><Link to="/reclamaciones" className="dashboard-claim-row"><span className="min-w-0 flex-1"><span className="block font-medium">{reclamacion.numero_remision}</span><span className="mt-1 block text-xs text-muted-foreground">{new Date(reclamacion.fecha_carga).toLocaleDateString('es-MX')}</span></span><span className="operation-status shrink-0 bg-warning/10 text-warning">{reclamacion.items_pendientes} pendientes</span><ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" /></Link></li>)}</ul> : <div className="dashboard-all-clear"><span><CheckCircle2 aria-hidden="true" className="h-6 w-6 text-success" /></span><div><p className="font-medium">Todo revisado</p><p className="mt-1 text-sm text-muted-foreground">Sin incidencias pendientes por ahora.</p></div></div>}</CardContent></Card>}
         {!canViewReclamaciones && <p className="text-sm text-muted-foreground">Reclamaciones no disponibles con tus permisos.</p>}
       </div>
+      <PriceNoticesSummary canOpenModule={canAccess(user, 'avisos-precios')} />
     </div>
   )
 }

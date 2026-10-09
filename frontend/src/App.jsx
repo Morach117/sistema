@@ -32,6 +32,7 @@ const AdminTraspasos = lazyWithOneReload(() => import('./pages/AdminTraspasos'),
 const CapturaInteligente = lazyWithOneReload(() => import('./pages/CapturaInteligente'), 'captura')
 const AuditoriaCaptura = lazyWithOneReload(() => import('./pages/AuditoriaCaptura'), 'auditoria')
 const Recepciones = lazyWithOneReload(() => import('./pages/Recepciones'), 'recepciones')
+const AvisosPrecios = lazyWithOneReload(() => import('./pages/AvisosPrecios'), 'avisos-precios')
 const HistorialRecepciones = lazyWithOneReload(() => import('./pages/HistorialRecepciones'), 'historial-recepciones')
 const Reclamaciones = lazyWithOneReload(() => import('./pages/Reclamaciones'), 'reclamaciones')
 const EvolucionPrecios = lazyWithOneReload(() => import('./pages/EvolucionPrecios'), 'evolucion-precios')
@@ -97,6 +98,7 @@ function App() {
         <Route path="captura" element={<ProtectedModule module="captura"><CapturaInteligente /></ProtectedModule>} />
         <Route path="auditoria" element={<ProtectedModule module="auditoria"><AuditoriaCaptura /></ProtectedModule>} />
         <Route path="recepciones" element={<ProtectedModule module="recepciones"><Recepciones /></ProtectedModule>} />
+        <Route path="avisos-precios" element={<ProtectedModule module="avisos-precios"><AvisosPrecios /></ProtectedModule>} />
         <Route path="historial-recepciones" element={<ProtectedModule module="historial-recepciones"><HistorialRecepciones /></ProtectedModule>} />
         <Route path="reclamaciones" element={<ProtectedModule module="reclamaciones"><Reclamaciones /></ProtectedModule>} />
         <Route path="evolucion-precios" element={<ProtectedModule module="evolucion-precios"><EvolucionPrecios /></ProtectedModule>} />

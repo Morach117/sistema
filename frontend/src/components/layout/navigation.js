@@ -10,6 +10,7 @@ export const primaryItems = [
   { name: 'Generar Traspaso', path: '/traspasos', icon: ArrowLeftRight, description: 'Envía productos a otra sucursal', keywords: 'envio envío transferir sucursal' },
   { name: 'Captura Inteligente', path: '/captura', icon: ScanBarcode, description: 'Escanea y registra productos', keywords: 'scanner codigo código barras cantidades' },
   { name: 'Recepción (Activos)', path: '/recepciones', icon: PackageOpen, description: 'Revisa facturas y recibe mercancía', keywords: 'recepciones facturas proveedores xml entrada mercancía' },
+  { name: 'Avisos de Precios', path: '/avisos-precios', icon: TrendingUp, description: 'Confirma cambios de precio por sucursal', keywords: 'recepciones aumento venta precio confirmar pendientes sucursales' },
   { name: 'Historial de Recepciones', path: '/historial-recepciones', icon: History, description: 'Consulta recepciones terminadas', keywords: 'facturas finalizadas historial' },
   { name: 'Reclamaciones', path: '/reclamaciones', icon: MessageSquareWarning, description: 'Da seguimiento a diferencias', keywords: 'faltantes incidencias diferencias proveedores' },
   { name: 'Clientes', path: '/clientes', icon: ContactRound, description: 'Busca clientes y registra sus compras', keywords: 'ventas ticket folio compradores telefono teléfono' },
