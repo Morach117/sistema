@@ -46,6 +46,7 @@ function createApp({
   clientDiscoveryService,
   clientRemoteDiscoveryService,
   branchCatalogService,
+  inventoryService,
   priceNoticeService,
   systemUpdateService,
   apiPort = Number(process.env.PORT || 3000),
@@ -114,6 +115,7 @@ function createApp({
   app.use('/api/auth', require('./routes/auth'));
   app.use('/api/catalogo', require('./routes/catalogo'));
   app.use('/api/bodega', require('./routes/bodega'));
+  app.use('/api/inventario', require('./routes/inventario').createInventoryRouter({ service: inventoryService }));
   app.use('/api/dashboard', require('./routes/dashboard'));
   app.use('/api/usuarios', require('./routes/usuarios'));
   app.use('/api/actualizaciones', require('./routes/actualizaciones').createActualizacionesRouter({ service: updates }));

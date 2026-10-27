@@ -1,6 +1,7 @@
 const MODULES = Object.freeze([
   'dashboard',
   'bodega',
+  'inventario',
   'traspasos',
   'captura',
   'recepciones',
