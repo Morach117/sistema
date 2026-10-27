@@ -39,8 +39,17 @@ function assertPending(assignment, user) {
   if (assignment.estado !== 'pendiente') fail('La letra está en revisión o aprobada. Solicita al administrador que la devuelva.', 409);
 }
 
+function assertEditable(assignment, user) {
+  if (user.rol !== 'admin') assertPending(assignment, user);
+}
+
+function countVersion(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || value >= 4294967295) fail('Versión de conteo inválida.');
+  return value;
+}
+
 const numberFields = (row, fields) => Object.fromEntries(fields.filter((key) => row[key] !== undefined).map((key) => [key, row[key] === null ? null : Number(row[key])]));
-const assignmentFields = (row) => ({ ...row, ...numberFields(row, ['id', 'inventario_id', 'usuario_id', 'asignacion_id', 'total', 'contados', 'diferencias']) });
+const assignmentFields = (row) => ({ ...row, ...numberFields(row, ['id', 'inventario_id', 'usuario_id', 'asignacion_id', 'total', 'contados', 'diferencias', 'reconteos']) });
 
 function createInventoryService({ pool = database } = {}) {
   async function rows(connection, sql, parameters = []) {
@@ -63,10 +72,10 @@ function createInventoryService({ pool = database } = {}) {
     }
   }
 
-  async function lockInventory(connection, id) {
+  async function lockInventory(connection, id, requireOpen = true) {
     const [inventory] = await rows(connection, 'SELECT * FROM inventarios WHERE id = ? FOR UPDATE', [id]);
     if (!inventory) fail('La jornada de inventario no existe.', 404);
-    if (inventory.estado !== 'abierto') fail('Esta jornada de inventario está cerrada.', 409);
+    if (requireOpen && inventory.estado !== 'abierto') fail('Esta jornada de inventario está cerrada.', 409);
     return inventory;
   }
 
@@ -88,6 +97,40 @@ function createInventoryService({ pool = database } = {}) {
     if (!assignment) fail('Este producto aún no está asignado.', 403);
     const [item] = await rows(connection, 'SELECT * FROM inventario_partidas WHERE id = ? FOR UPDATE', [id]);
     return { assignment, item };
+  }
+
+  async function recordMovement(connection, item, { user, quantity, note, version, tipo = 'conteo' }) {
+    return rows(connection, `INSERT INTO inventario_movimientos
+      (partida_id, usuario_id, cantidad_anterior, cantidad_nueva, observacion_anterior, observacion_nueva,
+        version_despues, tipo, reconteo_anterior, reconteo_nota_anterior, creado_en)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))`,
+    [item.id, user.id, item.cantidad, quantity, item.observacion, note, version, tipo, Number(item.reconteo_pendiente || 0), item.reconteo_nota ?? null]);
+  }
+
+  async function markRecount(connection, item, note, user) {
+    const version = countVersion(Number(item.version)) + 1;
+    await recordMovement(connection, item, { user, quantity: null, note: item.observacion, version, tipo: 'reconteo' });
+    await rows(connection, `UPDATE inventario_partidas SET cantidad = NULL, version = ?, reconteo_pendiente = 1,
+      reconteo_nota = ?, contado_por = NULL, contado_en = NULL WHERE id = ?`, [version, note, item.id]);
+    return { id: Number(item.id), cantidad: null, observacion: item.observacion, version, reconteo_pendiente: 1, reconteo_nota: note };
+  }
+
+  async function returnForRecount(connection, assignmentId, note) {
+    await rows(connection, `UPDATE inventario_asignaciones SET estado = 'pendiente', nota_revision = ?,
+      enviado_en = NULL, revisado_en = NULL, revisado_por = NULL WHERE id = ?`, [note, assignmentId]);
+  }
+
+  async function invalidateApproval(connection, assignment) {
+    if (assignment.estado === 'aprobada') {
+      await rows(connection, `UPDATE inventario_asignaciones SET estado = 'en_revision', revisado_en = NULL, revisado_por = NULL WHERE id = ?`, [assignment.id]);
+    }
+  }
+
+  async function progress(connection, assignment) {
+    // A locking read sees counts committed while this transaction waited for the inventory lock.
+    const [result] = await rows(connection, `SELECT COUNT(*) AS total, SUM(cantidad IS NOT NULL) AS contados,
+      SUM(reconteo_pendiente <> 0) AS reconteos FROM inventario_partidas WHERE inventario_id = ? AND letra = ? FOR UPDATE`, [assignment.inventario_id, assignment.letra]);
+    if (!Number(result.total) || Number(result.total) !== Number(result.contados) || Number(result.reconteos)) fail('Cuenta todos los productos y resuelve los reconteos antes de continuar.', 409);
   }
 
   return {
@@ -124,6 +167,7 @@ function createInventoryService({ pool = database } = {}) {
         ${own ? 'AND EXISTS (SELECT 1 FROM inventario_asignaciones a WHERE a.inventario_id = i.id AND a.usuario_id = ?)' : ''}`, own ? [inventoryId, user.id] : [inventoryId]);
       if (!inventory) fail('La jornada no existe o no tienes letras asignadas.', 404);
       const letters = await rows(pool, `SELECT p.letra, COUNT(p.id) AS total, SUM(p.cantidad IS NOT NULL) AS contados,
+        SUM(p.reconteo_pendiente <> 0) AS reconteos,
         ${own ? '' : 'SUM(p.cantidad IS NOT NULL AND p.cantidad <> p.existencia) AS diferencias,'}
         a.id AS asignacion_id, a.usuario_id, u.nombre AS empleado, a.estado, a.nota_revision
         FROM inventario_partidas p LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
@@ -162,7 +206,7 @@ function createInventoryService({ pool = database } = {}) {
       authorize(user);
       const assignmentId = positiveId(id);
       const term = text(search, 160, 'Búsqueda');
-      if (!['todos', 'pendientes', 'contados', 'diferencias'].includes(estado)) fail('Filtro de estado inválido.');
+      if (!['todos', 'pendientes', 'contados', 'diferencias', 'reconteo'].includes(estado)) fail('Filtro de estado inválido.');
       if (estado === 'diferencias' && user.rol !== 'admin') fail('Acceso denegado.', 403);
       const pageLimit = Number(limit);
       const pageOffset = Number(offset);
@@ -170,7 +214,8 @@ function createInventoryService({ pool = database } = {}) {
           !/^\d+$/.test(String(offset)) || !Number.isInteger(pageOffset) || pageOffset > 1000000) fail('Paginación fuera de rango.');
       const [assignment] = await rows(pool, `SELECT a.*, i.nombre AS inventario_nombre, i.estado AS inventario_estado, u.nombre AS empleado,
         (SELECT COUNT(*) FROM inventario_partidas p WHERE p.inventario_id = a.inventario_id AND p.letra = a.letra) AS total,
-        (SELECT COUNT(*) FROM inventario_partidas p WHERE p.inventario_id = a.inventario_id AND p.letra = a.letra AND p.cantidad IS NOT NULL) AS contados
+        (SELECT COUNT(*) FROM inventario_partidas p WHERE p.inventario_id = a.inventario_id AND p.letra = a.letra AND p.cantidad IS NOT NULL) AS contados,
+        (SELECT COUNT(*) FROM inventario_partidas p WHERE p.inventario_id = a.inventario_id AND p.letra = a.letra AND p.reconteo_pendiente <> 0) AS reconteos
         FROM inventario_asignaciones a JOIN inventarios i ON i.id = a.inventario_id LEFT JOIN usuarios u ON u.id = a.usuario_id WHERE a.id = ?`, [assignmentId]);
       if (!assignment) fail('La asignación no existe.', 404);
       assertOwner(assignment, user);
@@ -183,16 +228,19 @@ function createInventoryService({ pool = database } = {}) {
       if (estado === 'pendientes') filters.push('p.cantidad IS NULL');
       if (estado === 'contados') filters.push('p.cantidad IS NOT NULL');
       if (estado === 'diferencias') filters.push('p.cantidad IS NOT NULL AND p.cantidad <> p.existencia');
+      if (estado === 'reconteo') filters.push('p.reconteo_pendiente = 1');
       const where = filters.join(' AND ');
       const [count] = await rows(pool, `SELECT COUNT(*) AS total FROM inventario_partidas p WHERE ${where}`, parameters);
       const expected = user.rol === 'admin' ? ', p.existencia, p.cantidad - p.existencia AS diferencia' : '';
-      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad, p.observacion, p.version${expected}
-        FROM inventario_partidas p WHERE ${where} ORDER BY p.descripcion, p.id LIMIT ? OFFSET ?`, [...parameters, pageLimit, pageOffset]);
+      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad, p.observacion, p.version,
+        p.reconteo_pendiente, p.reconteo_nota${expected}
+        FROM inventario_partidas p WHERE ${where} ORDER BY p.reconteo_pendiente DESC, p.descripcion, p.id LIMIT ? OFFSET ?`, [...parameters, pageLimit, pageOffset]);
       return {
         asignacion: assignmentFields(assignment), total: Number(count.total),
         productos: products.map((row) => {
           const product = { id: Number(row.id), clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
-            cantidad: row.cantidad === null ? null : Number(row.cantidad), observacion: row.observacion, version: Number(row.version) };
+            cantidad: row.cantidad === null ? null : Number(row.cantidad), observacion: row.observacion, version: Number(row.version),
+            reconteo_pendiente: Number(row.reconteo_pendiente || 0), reconteo_nota: row.reconteo_nota ?? null };
           return user.rol === 'admin' ? { ...product, ...numberFields(row, ['existencia', 'diferencia']) } : product;
         }),
       };
@@ -203,17 +251,17 @@ function createInventoryService({ pool = database } = {}) {
       const itemId = positiveId(id);
       const quantity = physicalQuantity(cantidad);
       const note = text(observacion, 1000, 'Observación');
-      if (!Number.isSafeInteger(version) || version < 0 || version >= 4294967295) fail('Versión de conteo inválida.');
+      countVersion(version);
       return transaction(async (connection) => {
         const { assignment, item } = await lockItem(connection, itemId);
-        assertPending(assignment, user);
+        assertEditable(assignment, user);
         if (Number(item.version) !== version) fail('Este producto cambió desde otra pantalla. Actualiza antes de volver a guardar.', 409);
         const nextVersion = version + 1;
-        await rows(connection, `UPDATE inventario_partidas SET cantidad = ?, observacion = ?, version = ?, contado_por = ?, contado_en = CURRENT_TIMESTAMP(3) WHERE id = ?`, [quantity, note, nextVersion, user.id, itemId]);
-        const movement = await rows(connection, `INSERT INTO inventario_movimientos
-          (partida_id, usuario_id, cantidad_anterior, cantidad_nueva, observacion_anterior, observacion_nueva, version_despues, creado_en)
-          VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))`, [itemId, user.id, item.cantidad, quantity, item.observacion, note, nextVersion]);
-        return { id: itemId, cantidad: quantity, observacion: note, version: nextVersion, movimientoId: Number(movement.insertId) };
+        await rows(connection, `UPDATE inventario_partidas SET cantidad = ?, observacion = ?, version = ?, contado_por = ?,
+          contado_en = CURRENT_TIMESTAMP(3), reconteo_pendiente = 0, reconteo_nota = NULL WHERE id = ?`, [quantity, note, nextVersion, user.id, itemId]);
+        const movement = await recordMovement(connection, item, { user, quantity, note, version: nextVersion });
+        await invalidateApproval(connection, assignment);
+        return { id: itemId, cantidad: quantity, observacion: note, version: nextVersion, movimientoId: Number(movement.insertId), reconteo_pendiente: 0, reconteo_nota: null };
       });
     },
 
@@ -224,16 +272,21 @@ function createInventoryService({ pool = database } = {}) {
         const [identity] = await rows(connection, 'SELECT partida_id FROM inventario_movimientos WHERE id = ?', [movementId]);
         if (!identity) fail('El cambio no existe.', 404);
         const { assignment, item } = await lockItem(connection, identity.partida_id);
-        assertPending(assignment, user);
+        assertEditable(assignment, user);
         const [movement] = await rows(connection, 'SELECT * FROM inventario_movimientos WHERE id = ? FOR UPDATE', [movementId]);
+        if (movement.tipo !== 'conteo') fail('Las solicitudes de reconteo no se pueden deshacer.', 409);
         if (Number(movement.usuario_id) !== Number(user.id)) fail('Sólo puedes deshacer tus propios cambios.', 403);
         if (movement.deshecho || Number(item.version) !== Number(movement.version_despues)) fail('El producto tiene un cambio posterior o ya fue deshecho. Actualiza la lista.', 409);
-        const nextVersion = Number(item.version) + 1;
+        const nextVersion = countVersion(Number(item.version)) + 1;
         const quantity = movement.cantidad_anterior === null ? null : Number(movement.cantidad_anterior);
-        await rows(connection, `UPDATE inventario_partidas SET cantidad = ?, observacion = ?, version = ?, contado_por = ?, contado_en = CURRENT_TIMESTAMP(3) WHERE id = ?`,
-          [quantity, movement.observacion_anterior, nextVersion, quantity === null ? null : user.id, item.id]);
+        const recount = Number(movement.reconteo_anterior || 0);
+        const recountNote = movement.reconteo_nota_anterior ?? null;
+        await rows(connection, `UPDATE inventario_partidas SET cantidad = ?, observacion = ?, version = ?, contado_por = ?,
+          contado_en = CURRENT_TIMESTAMP(3), reconteo_pendiente = ?, reconteo_nota = ? WHERE id = ?`,
+        [quantity, movement.observacion_anterior, nextVersion, quantity === null ? null : user.id, recount, recountNote, item.id]);
         await rows(connection, 'UPDATE inventario_movimientos SET deshecho = 1 WHERE id = ?', [movementId]);
-        return { id: Number(item.id), cantidad: quantity, observacion: movement.observacion_anterior, version: nextVersion };
+        await invalidateApproval(connection, assignment);
+        return { id: Number(item.id), cantidad: quantity, observacion: movement.observacion_anterior, version: nextVersion, reconteo_pendiente: recount, reconteo_nota: recountNote };
       });
     },
 
@@ -243,9 +296,7 @@ function createInventoryService({ pool = database } = {}) {
       return transaction(async (connection) => {
         const assignment = await lockAssignment(connection, assignmentId);
         assertPending(assignment, user);
-        // A locking read sees counts committed while this transaction waited for the inventory lock.
-        const [progress] = await rows(connection, `SELECT COUNT(*) AS total, SUM(cantidad IS NOT NULL) AS contados FROM inventario_partidas WHERE inventario_id = ? AND letra = ? FOR UPDATE`, [assignment.inventario_id, assignment.letra]);
-        if (!Number(progress.total) || Number(progress.total) !== Number(progress.contados)) fail('Cuenta todos los productos de esta letra antes de enviarla.', 409);
+        await progress(connection, assignment);
         await rows(connection, "UPDATE inventario_asignaciones SET estado = 'en_revision', enviado_en = CURRENT_TIMESTAMP(3) WHERE id = ?", [assignmentId]);
         return { id: assignmentId, estado: 'en_revision' };
       });
@@ -254,14 +305,63 @@ function createInventoryService({ pool = database } = {}) {
     async review({ id, accion, nota = '', user }) {
       authorize(user, true);
       const assignmentId = positiveId(id);
-      if (!['aprobar', 'devolver'].includes(accion)) fail('Acción de revisión inválida.');
-      const note = text(nota, 1000, 'Nota de revisión', accion === 'devolver');
+      if (!['aprobar', 'devolver', 'reconteo'].includes(accion)) fail('Acción de revisión inválida.');
+      const note = text(nota, 1000, 'Nota de revisión', accion !== 'aprobar');
       return transaction(async (connection) => {
         const assignment = await lockAssignment(connection, assignmentId);
+        if (accion === 'reconteo') {
+          const items = await rows(connection, 'SELECT * FROM inventario_partidas WHERE inventario_id = ? AND letra = ? ORDER BY id FOR UPDATE', [assignment.inventario_id, assignment.letra]);
+          for (const item of items) await markRecount(connection, item, note, user);
+          await returnForRecount(connection, assignmentId, note);
+          return { id: assignmentId, estado: 'pendiente' };
+        }
         if (assignment.estado !== 'en_revision' && !(accion === 'devolver' && assignment.estado === 'aprobada')) fail('La letra no está disponible para esta revisión.', 409);
+        if (accion === 'aprobar') await progress(connection, assignment);
         const state = accion === 'aprobar' ? 'aprobada' : 'pendiente';
         await rows(connection, `UPDATE inventario_asignaciones SET estado = ?, nota_revision = ?, revisado_en = CURRENT_TIMESTAMP(3), revisado_por = ? WHERE id = ?`, [state, note, user.id, assignmentId]);
         return { id: assignmentId, estado: state };
+      });
+    },
+
+    async recount({ id, nota, version, user }) {
+      authorize(user, true);
+      const itemId = positiveId(id);
+      const note = text(nota, 1000, 'Motivo del reconteo', true);
+      countVersion(version);
+      return transaction(async (connection) => {
+        const { assignment, item } = await lockItem(connection, itemId);
+        if (Number(item.version) !== version) fail('Este producto cambió desde otra pantalla. Actualiza antes de solicitar reconteo.', 409);
+        const result = await markRecount(connection, item, note, user);
+        await returnForRecount(connection, assignment.id, note);
+        return result;
+      });
+    },
+
+    async reopen({ id, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      return transaction(async (connection) => {
+        const inventory = await lockInventory(connection, inventoryId, false);
+        if (inventory.estado !== 'cerrado') fail('La jornada ya está abierta.', 409);
+        await rows(connection, "UPDATE inventarios SET estado = 'abierto', cerrado_en = NULL WHERE id = ?", [inventoryId]);
+        return { id: inventoryId, estado: 'abierto' };
+      });
+    },
+
+    async exportRows({ id, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      return transaction(async (connection) => {
+        const [inventory] = await rows(connection, 'SELECT id, nombre, estado FROM inventarios WHERE id = ?', [inventoryId]);
+        if (!inventory) fail('La jornada de inventario no existe.', 404);
+        const products = await rows(connection, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
+          p.cantidad, p.cantidad - p.existencia AS diferencia, u.nombre AS empleado, p.observacion, p.letra
+          FROM inventario_partidas p JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+          LEFT JOIN usuarios u ON u.id = a.usuario_id
+          WHERE p.inventario_id = ? AND a.estado = 'aprobada' AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
+          ORDER BY p.letra, p.descripcion, p.id`, [inventoryId]);
+        if (!products.length) fail('Todavía no hay productos aprobados para exportar.', 409);
+        return { inventario: { ...inventory, id: Number(inventory.id) }, productos: products.map((row) => ({ ...row, ...numberFields(row, ['id', 'existencia', 'cantidad', 'diferencia']) })) };
       });
     },
 
@@ -270,10 +370,10 @@ function createInventoryService({ pool = database } = {}) {
       const inventoryId = positiveId(id);
       return transaction(async (connection) => {
         await lockInventory(connection, inventoryId);
-        const [status] = await rows(connection, `SELECT COUNT(*) AS total,
-          SUM(a.id IS NULL OR a.estado <> 'aprobada') AS pendientes FROM
-          (SELECT DISTINCT letra FROM inventario_partidas WHERE inventario_id = ?) p
-          LEFT JOIN inventario_asignaciones a ON a.inventario_id = ? AND a.letra = p.letra`, [inventoryId, inventoryId]);
+        const [status] = await rows(connection, `SELECT COUNT(p.id) AS total,
+          SUM(a.id IS NULL OR a.estado <> 'aprobada' OR p.cantidad IS NULL OR p.reconteo_pendiente <> 0) AS pendientes
+          FROM inventario_partidas p LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+          WHERE p.inventario_id = ? FOR UPDATE`, [inventoryId]);
         if (!Number(status.total) || Number(status.pendientes)) fail('Asigna y aprueba todas las letras antes de cerrar la jornada.', 409);
         await rows(connection, "UPDATE inventarios SET estado = 'cerrado', cerrado_en = CURRENT_TIMESTAMP(3) WHERE id = ?", [inventoryId]);
         return { id: inventoryId, estado: 'cerrado' };

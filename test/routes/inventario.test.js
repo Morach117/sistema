@@ -27,11 +27,13 @@ test('inventory requires login and inventory permission', async () => {
 
 test('assignment, review, creation and closure remain admin-only even with inventory permission', async () => {
   const app = build();
-  for (const path of ['', '/1/asignaciones', '/asignaciones/2/revisar', '/1/cerrar']) {
+  for (const path of ['', '/1/asignaciones', '/asignaciones/2/revisar', '/1/cerrar', '/1/reabrir', '/partidas/3/reconteo']) {
     const response = await request(app).post(`/api/inventario${path}`)
       .set('Authorization', `Bearer ${token()}`).send({});
     assert.equal(response.status, 403, path);
   }
+  assert.equal((await request(app).get('/api/inventario/1/exportar')
+    .set('Authorization', `Bearer ${token()}`)).status, 403);
 });
 
 test('employee listing and products pass authenticated identity and allowlisted query fields', async () => {
@@ -89,4 +91,45 @@ test('preserves public conflict messages for stale versions', async () => {
     .set('Authorization', `Bearer ${token()}`).send({ cantidad: 1, version: 0 });
   assert.equal(response.status, 409);
   assert.equal(response.body.error, error.message);
+});
+
+test('recount validates version with authenticated admin and ignores incoming quantities', async () => {
+  let input;
+  const app = build({ async recount(value) { input = value; return { id: 3, cantidad: null, version: 5, reconteo_pendiente: 1 }; } });
+  const response = await request(app).post('/api/inventario/partidas/3/reconteo')
+    .set('Authorization', `Bearer ${token('admin', [])}`)
+    .send({ nota: 'Verificar caja', version: 4, cantidad: 80, user: { id: 99 } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(Object.keys(input).sort(), ['id', 'nota', 'user', 'version']);
+  assert.equal(input.version, 4);
+  assert.equal(input.user.id, 7);
+});
+
+test('reopening accepts only the route identity and authenticated administrator', async () => {
+  let input;
+  const app = build({ async reopen(value) { input = value; return { id: 1, estado: 'abierto' }; } });
+  const response = await request(app).post('/api/inventario/1/reabrir')
+    .set('Authorization', `Bearer ${token('admin', [])}`).send({ estado: 'cerrado', user: { id: 99 } });
+  assert.equal(response.status, 200);
+  assert.equal(input.id, '1');
+  assert.equal(input.user.id, 7);
+  assert.equal(input.estado, undefined);
+});
+
+test('downloads a genuine XLSX from authorized database rows with numeric counts and text codes', async () => {
+  const XLSX = require('xlsx');
+  let input;
+  const app = build({ async exportRows(value) {
+    input = value;
+    return { inventario: { id: 1, nombre: 'Inventario de prueba' }, productos: [{ id: 3, clave_sicar: 'C-1', codigo_barras: '001234', descripcion: 'Cuaderno', letra: 'C', existencia: 5, cantidad: 0, diferencia: -5, empleado: 'Ana', observacion: '' }] };
+  } });
+  const response = await request(app).get('/api/inventario/1/exportar')
+    .set('Authorization', `Bearer ${token('admin', [])}`).buffer(true)
+    .parse((res, done) => { const chunks = []; res.on('data', (chunk) => chunks.push(chunk)); res.on('end', () => done(null, Buffer.concat(chunks))); });
+  assert.equal(response.status, 200);
+  assert.equal(input.user.id, 7);
+  assert.match(response.headers['content-type'], /application\/vnd.openxmlformats-officedocument.spreadsheetml.sheet/);
+  assert.match(response.headers['content-disposition'], /attachment; filename="inventario-1.xlsx"/);
+  const workbook = XLSX.read(response.body, { type: 'buffer' });
+  assert.deepEqual(XLSX.utils.sheet_to_json(workbook.Sheets['Inventario Completo']), [{ Codigo: '001234', Existencia: 0 }]);
 });
