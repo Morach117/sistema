@@ -26,6 +26,7 @@ function lazyWithOneReload(loader, moduleName) {
 }
 
 const Catalogo = lazyWithOneReload(() => import('./pages/Catalogo'), 'catalogo')
+const Inventario = lazyWithOneReload(() => import('./pages/Inventario'), 'inventario')
 const Usuarios = lazyWithOneReload(() => import('./pages/Usuarios'), 'usuarios')
 const Traspasos = lazyWithOneReload(() => import('./pages/Traspasos'), 'traspasos')
 const AdminTraspasos = lazyWithOneReload(() => import('./pages/AdminTraspasos'), 'admin-traspasos')
@@ -94,6 +95,7 @@ function App() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<ProtectedModule module="dashboard"><Dashboard /></ProtectedModule>} />
         <Route path="bodega" element={<ProtectedModule module="bodega"><Bodega /></ProtectedModule>} />
+        <Route path="inventario" element={<ProtectedModule module="inventario"><Inventario /></ProtectedModule>} />
         <Route path="traspasos" element={<ProtectedModule module="traspasos"><Traspasos /></ProtectedModule>} />
         <Route path="admin-traspasos" element={<ProtectedModule module="admin-traspasos"><AdminTraspasos /></ProtectedModule>} />
         <Route path="captura" element={<ProtectedModule module="captura"><CapturaInteligente /></ProtectedModule>} />

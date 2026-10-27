@@ -1,12 +1,13 @@
 import {
   ArrowLeftRight, ArrowRightLeft, ArrowUpToLine, ContactRound, History, LayoutDashboard,
-  MessageSquareWarning, Package, PackageOpen, ScanBarcode, Search,
+  ClipboardCheck, MessageSquareWarning, Package, PackageOpen, ScanBarcode, Search,
   Settings2, ShieldAlert, TrendingUp, Users,
 } from 'lucide-react'
 
 export const primaryItems = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, description: 'Resumen y tareas del día', keywords: 'inicio resumen pendientes' },
   { name: 'Bodega / Inventario', path: '/bodega', icon: Package, description: 'Consulta existencias y movimientos', keywords: 'stock productos almacen almacén' },
+  { name: 'Inventario físico', path: '/inventario', icon: ClipboardCheck, description: 'Asigna letras, cuenta productos y revisa diferencias', keywords: 'conteo empleados letras existencias contar revisión inventario' },
   { name: 'Generar Traspaso', path: '/traspasos', icon: ArrowLeftRight, description: 'Envía productos a otra sucursal', keywords: 'envio envío transferir sucursal' },
   { name: 'Captura Inteligente', path: '/captura', icon: ScanBarcode, description: 'Escanea y registra productos', keywords: 'scanner codigo código barras cantidades' },
   { name: 'Recepción (Activos)', path: '/recepciones', icon: PackageOpen, description: 'Revisa facturas y recibe mercancía', keywords: 'recepciones facturas proveedores xml entrada mercancía' },

@@ -57,6 +57,7 @@ it('shows an accessible loading status while a lazy route resolves', async () =>
 it.each([
   ['/clientes', /clientes/i],
   ['/clientes-configuracion', /configuración de clientes/i],
+  ['/inventario', /inventario físico/i],
 ])('mounts the lazy %s module for an administrator', async (path, heading) => {
   saveSession({
     token: 'signed-token',

@@ -11,6 +11,7 @@ const ADMIN_ONLY_MODULES = new Set(['clientes-configuracion', 'actualizaciones']
 export const EMPLOYEE_PERMISSION_OPTIONS = Object.freeze([
   { module: 'dashboard', label: 'Dashboard' },
   { module: 'bodega', label: 'Bodega' },
+  { module: 'inventario', label: 'Inventario físico' },
   { module: 'traspasos', label: 'Traspasos' },
   { module: 'captura', label: 'Captura' },
   { module: 'recepciones', label: 'Recepciones' },
@@ -22,6 +23,7 @@ export const EMPLOYEE_PERMISSION_OPTIONS = Object.freeze([
 const ROUTABLE_MODULES = new Set([
   'dashboard',
   'bodega',
+  'inventario',
   'traspasos',
   'captura',
   'recepciones',
