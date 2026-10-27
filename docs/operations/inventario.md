@@ -1,51 +1,69 @@
 # Inventario físico por letras
 
-El módulo Node usa las cuentas existentes y una fotografía de `cat_productos` al crear cada jornada. Una letra es la inicial de `TRIM(descripcion)` en mayúsculas; los productos sin descripción se agrupan en `#`. Las cantidades físicas no modifican el catálogo. Los empleados necesitan el permiso `inventario` en Gestión Usuarios y volver a iniciar sesión si se acaba de otorgar.
+Módulo Node que utiliza las cuentas existentes y una fotografía de los productos de `cat_productos` al crear cada jornada. La letra corresponde a la inicial de la descripción, sin espacios al principio y en mayúsculas; las descripciones vacías se agrupan en `#`. Los conteos físicos se guardan separados de las existencias del catálogo.
 
-## Uso
+## Para comenzar
 
-1. En **Gestión Usuarios**, habilitar **Inventario físico** para cada empleado que contará. Pedirle que vuelva a iniciar sesión.
-2. Abrir **Inventario físico → Nueva jornada**, nombrarla y crearla. Se incorporan todos los productos actuales del catálogo.
-3. En **Asignar letras**, seleccionar responsable, marcar letras y pulsar **Asignar letras seleccionadas**.
-4. El empleado entra desde su teléfono, abre una letra, captura **Cantidad real** y pulsa **Guardar conteo** por producto. **Descartar cambio** restaura una captura sin guardar; **Deshacer último guardado** revierte la última captura confirmada mientras sigue abierta la vista de la letra.
-5. Con todos los productos contados, pulsar **Enviar a revisión**. El administrador entra a **Revisión**, compara las cantidades y aprueba o devuelve con indicaciones.
-6. Cerrar la jornada cuando todas las letras estén aprobadas. La revisión registra los resultados físicos sin actualizar automáticamente SICAR ni `cat_productos`.
+1. En **Gestión Usuarios**, habilitar **Inventario físico** a cada empleado y pedirle que vuelva a iniciar sesión.
+2. Abrir **Inventario físico → Nueva jornada** y escribir su nombre. Se incorporan todos los productos actuales del catálogo.
+3. En **Asignar letras**, elegir al responsable, marcar las letras y pulsar **Asignar letras seleccionadas**. Reasignar una letra pendiente conserva sus cantidades y revoca el acceso al responsable anterior.
 
-## Flujo y criterios
+## Contar desde el teléfono
 
-1. El administrador crea una jornada con nombre, asigna una o varias letras a empleados activos y consulta progreso.
-2. Cada empleado ve únicamente sus letras y productos, busca por descripción, clave o código, guarda cantidad real (incluido cero, hasta dos decimales) y observaciones. Una cantidad vacía sigue pendiente. Las existencias esperadas sólo son visibles al administrador.
-3. Guardar confirma la respuesta del servidor, conserva la entrada ante errores y permite deshacer el último cambio confirmado sin pisar versiones más recientes. El conteo requiere conexión con el servidor local; no anuncia guardados sin respuesta.
-4. Sólo se envían letras completas. Al enviarlas quedan bloqueadas para el empleado. El administrador compara contra la existencia al iniciar la jornada y aprueba o devuelve con una nota obligatoria para corregir; devolver conserva el conteo anterior.
-5. Reasignar una letra pendiente conserva sus conteos y revoca el acceso al anterior empleado. Letras enviadas o aprobadas deben devolverse antes de reasignar. Una jornada sólo cierra con todas sus letras asignadas y aprobadas; después permanece de consulta.
-6. API valida propiedad, rol, cantidades y versión; las transacciones bloquean jornada/asignación/partida para evitar cruces de edición, envío y revisión. Diseño con tarjetas adaptables, controles táctiles de 44px o mayores y teclado decimal en Android.
+- Abrir una letra y escribir la **Cantidad real** de cada producto. Si no hay existencias, escribir **0**; dejar vacío significa que sigue sin contar. Se aceptan hasta dos decimales.
+- El guardado automático escribe en MySQL al dejar de escribir durante unos 600 ms, al salir del campo o pulsar Enter. Esperar la señal **Guardado** antes de continuar. **Agregar nota** permite añadir una observación opcional.
+- **Deshacer último guardado** revierte el último cambio confirmado mientras la vista de esa letra permanece abierta. **Descartar cambio** cancela una captura todavía no confirmada.
+- Las cantidades pendientes sólo existen en memoria de la pantalla. No se escriben en localStorage, sessionStorage ni IndexedDB; se eliminan los borradores persistentes de la versión anterior. La sesión de acceso del sistema mantiene su funcionamiento habitual.
+- Ante un error, se muestra **No se pudo guardar** y **Reintentar guardado**. Se bloquean las acciones de salida mientras exista una captura pendiente; se puede reintentar o descartarla. Sin conexión al servidor no se confirma un guardado. Cerrar forzosamente el navegador puede perder texto aún no enviado.
+- Los productos solicitados para reconteo muestran **Volver a contar** y el motivo. El filtro del mismo nombre permite encontrarlos.
+- Cuando todos estén guardados, pulsar **Enviar a revisión**. El empleado consulta las letras enviadas o aprobadas sin poder modificarlas hasta que el administrador solicite cambios.
 
-## Contrato HTTP
+## Revisión y correcciones
 
-Base `/api/inventario`. Respuestas `{ success: true, data: ... }`. Errores públicos con `error` y estado 400/403/404/409/422.
+El administrador abre **Revisión** y una letra. Puede editar directamente cualquier cantidad mientras la jornada esté abierta, incluso si la letra ya fue enviada o aprobada. Cada corrección registra autor y cantidad anterior. Corregir una letra aprobada la regresa a **En revisión** y requiere aprobarla nuevamente.
 
-- `GET /`: `data: [{ id, nombre, estado, creado_en, total, contados }]`, sólo jornadas con asignación propia para empleados.
-- `POST / { nombre }`: administrador, crea fotografía del catálogo y devuelve `{ id }`.
-- `GET /:id/resumen`: `{ inventario: { id, nombre, estado }, letras: [{ letra, total, contados, diferencias, asignacion_id, usuario_id, empleado, estado, nota_revision }], empleados: [{ id, nombre, usuario }] }`. Empleado recibe sólo letras propias, sin empleados ni diferencias.
-- `POST /:id/asignaciones { usuarioId, letras }`: administrador, `{ asignadas }`. Empleados elegibles ya cuentan con permiso `inventario`.
-- `GET /asignaciones/:id/productos?search=&estado=todos|pendientes|contados|diferencias&limit=25&offset=0`: `{ asignacion: { id, inventario_id, inventario_nombre, inventario_estado, letra, usuario_id, empleado, estado, nota_revision, total, contados }, productos: [{ id, clave_sicar, codigo_barras, descripcion, cantidad, observacion, version, existencia, diferencia }], total }`. Existencia/diferencia sólo para admin; filtro diferencias sólo admin.
-- `PUT /partidas/:id { cantidad, observacion, version }`: dueño de letra pendiente, `{ id, cantidad, observacion, version, movimientoId }`. Cantidad finita 0..99999999.99, máximo dos decimales. Versión entera >=0.
-- `POST /movimientos/:id/deshacer`: autor de último guardado todavía vigente en letra pendiente; devuelve `{ id, cantidad, observacion, version }`. Historial conserva antes/después y autor.
-- `POST /asignaciones/:id/enviar`: dueño, exige todos contados; estado `en_revision`.
-- `POST /asignaciones/:id/revisar { accion: aprobar|devolver, nota }`: admin; aprobar sólo `en_revision`; devolver desde `en_revision` o `aprobada`, nota obligatoria; estado `pendiente`.
-- `POST /:id/cerrar`: admin, todas letras asignadas y aprobadas; estado `cerrado`.
+**Mandar a reconteo** en un producto solicita contar sólo ese artículo. **Mandar letra a reconteo** solicita contar todos sus productos. Ambas acciones piden motivo y confirmación, conservan las cantidades anteriores en movimientos, vacían las cantidades afectadas, incrementan sus versiones y devuelven la letra al empleado. Guardar el nuevo conteo elimina su marca pendiente; deshacer ese guardado restaura la solicitud de reconteo.
 
-## Datos
+La jornada sólo puede cerrarse con todas sus letras asignadas y aprobadas, sin cantidades ni reconteos pendientes. **Reabrir jornada** permite corregir o recontar después del cierre, conservando los resultados anteriores. Las letras corregidas deben aprobarse nuevamente antes de cerrar otra vez.
 
-- `inventarios`: id BIGINT UNSIGNED autoincremental, nombre VARCHAR(120), estado VARCHAR(20) default abierto, creado_por BIGINT UNSIGNED, creado_en DATETIME(3), cerrado_en DATETIME(3) nullable.
-- `inventario_asignaciones`: id BIGINT UNSIGNED, inventario_id BIGINT UNSIGNED, letra VARCHAR(4), usuario_id BIGINT UNSIGNED, estado VARCHAR(20) default pendiente, nota_revision VARCHAR(1000) nullable, enviado_en/revisado_en DATETIME(3) nullable, revisado_por BIGINT UNSIGNED nullable. Única (inventario_id, letra).
-- `inventario_partidas`: id BIGINT UNSIGNED, inventario_id BIGINT UNSIGNED, letra VARCHAR(4), clave_sicar VARCHAR(100), codigo_barras VARCHAR(100) nullable, descripcion TEXT, existencia DECIMAL(10,2), cantidad DECIMAL(10,2) nullable, observacion VARCHAR(1000) default '', version INT UNSIGNED default 0, contado_por BIGINT UNSIGNED nullable, contado_en DATETIME(3) nullable. Única (inventario_id, clave_sicar).
-- `inventario_movimientos`: id BIGINT UNSIGNED, partida_id BIGINT UNSIGNED, usuario_id BIGINT UNSIGNED, cantidad_anterior/nueva DECIMAL(10,2) nullable, observacion_anterior/nueva VARCHAR(1000), version_despues INT UNSIGNED, deshecho TINYINT default 0, creado_en DATETIME(3).
+## Descargar Excel
 
-## Instalación y comprobación
+**Descargar Excel** obtiene los productos aprobados de la jornada. Está disponible durante el avance y después del cierre; si todavía no hay aprobados, se informa al administrador. Corregir o mandar a reconteo una letra la retira del archivo hasta aprobarla nuevamente. Descargar no modifica los estados ni el catálogo.
 
-Aplicar las migraciones con `npm run migrate` (el arranque también ejecuta las migraciones pendientes). Compilar la interfaz con `npm --prefix frontend run build`. En Android abrir la dirección del servidor en la red local, iniciar sesión con la cuenta del empleado y entrar en Inventario físico.
+El archivo real XLSX contiene:
 
-Verificar asignación, guardado de cero y decimales, rechazo de cantidades inválidas, acceso a letras ajenas, deshacer frente a edición concurrente, envío incompleto, devolución, aprobación y cierre. Revisar vistas a 320, 390, 768 y 1440px.
+- **Inventario Completo:** columnas `Codigo` y `Existencia`, como el proyecto anterior. El código de barras se conserva como texto; si falta, se utiliza la clave SICAR. La existencia exportada es el conteo físico aprobado.
+- **Codigos con 0 Inicial:** aparece cuando existen códigos que empiezan con cero, conservando las mismas dos columnas.
+- **Detalle:** clave SICAR, código, descripción, letra, existencia de referencia, conteo físico, diferencia, empleado y observación.
 
-Comprobación del 27 de octubre de 2026: migración 008 aplicada con respaldo previo y validación de catálogo intacto; servicio local reiniciado y `/health` listo. Pruebas de backend (529, más las 10 del empaquetado/compilación), interfaz (253), compatibilidad CSS (3) y compilación aprobadas. La compilación del primer pase se inició antes de terminar los archivos nuevos y se repitió correctamente al concluirlos. MySQL aislado verificó también guardados concurrentes, deshacer/envío, revisión, cierre y catálogo intacto; la base temporal se eliminó. Chromium comprobó 320/390/768/1440px y modo oscuro, sin desbordamiento horizontal ni errores JavaScript, incluido fallo de guardado con borrador conservado. No se probó en un teléfono Android físico.
+Los ceros físicos y decimales son números; los códigos conservan los ceros iniciales. Ningún texto del catálogo o de las observaciones se interpreta como fórmula de Excel.
+
+## API
+
+Base `/api/inventario`; JSON `{ success: true, data }` salvo la descarga binaria. Los empleados requieren el permiso `inventario` y sólo acceden a sus asignaciones. Las existencias de referencia y diferencias son exclusivas del administrador.
+
+| Método y ruta | Función |
+| --- | --- |
+| `GET /` | Jornadas visibles para la cuenta |
+| `POST / { nombre }` | Crear fotografía del catálogo, sólo administrador |
+| `GET /:id/resumen` | Letras, responsables, progreso y reconteos |
+| `POST /:id/asignaciones { usuarioId, letras }` | Asignar o reasignar letras pendientes |
+| `GET /asignaciones/:id/productos` | Productos paginados; search, estado, limit, offset |
+| `PUT /partidas/:id { cantidad, observacion, version }` | Guardado automático con versión y autor autenticado |
+| `POST /movimientos/:id/deshacer` | Deshacer conteo propio vigente |
+| `POST /partidas/:id/reconteo { nota, version }` | Reconteo de producto, sólo administrador |
+| `POST /asignaciones/:id/enviar` | Enviar letra completa |
+| `POST /asignaciones/:id/revisar { accion, nota }` | Aprobar, devolver o reconteo; sólo administrador |
+| `POST /:id/cerrar` | Cerrar jornada completa |
+| `POST /:id/reabrir` | Reabrir jornada cerrada |
+| `GET /:id/exportar` | Descargar XLSX de aprobados, sólo administrador |
+
+Estados de filtro: `todos`, `pendientes`, `contados`, `reconteo` y `diferencias` (este último sólo administrador). Las respuestas de producto incluyen cantidad, observacion, version, reconteo_pendiente y reconteo_nota. Resumen y asignación incluyen el número de reconteos.
+
+Las escrituras bloquean jornada, asignación y partida, en ese orden, dentro de transacciones. La versión impide que una captura antigua sobrescriba una corrección o una orden de reconteo. La exportación usa una fotografía consistente de las filas aprobadas.
+
+## Instalación y validación
+
+Ejecutar `npm run migrate` antes de servir la interfaz nueva; el arranque del servidor también ejecuta las migraciones pendientes. La migración 008 crea las tablas del módulo y la 009 añade las marcas de reconteo y sus datos históricos sin cambiar las cantidades existentes. El comando de migración crea respaldo y comprueba que el catálogo permanezca intacto. Compilar con `npm --prefix frontend run build` y reiniciar el servicio local.
+
+Validación del 27 de octubre de 2026: pruebas de backend, interfaz y exportación aprobadas; integración MySQL aislada de correcciones, invalidación de aprobaciones, reconteo individual/completo, deshacer, reapertura y Excel con ceros/decimales. Chromium verifica pantallas de 320/390/768/1440 px, modo oscuro, guardado automático, errores con reintento y ausencia de borradores persistentes. No se probó un dispositivo Android físico.

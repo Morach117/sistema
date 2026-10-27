@@ -12,6 +12,10 @@ import './AppShell.css'
 
 const focusStyles = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
 
+function canLeavePage() {
+  return window.dispatchEvent(new CustomEvent('app:before-navigation', { cancelable: true }))
+}
+
 function NavigationLink({ item, active, onNavigate }) {
   const Icon = item.icon
 
@@ -117,6 +121,7 @@ export default function AppShell({ children }) {
   }, [mobileNavigationOpen])
 
   const handleLogout = () => {
+    if (!canLeavePage()) return
     clearSession()
     navigate('/login')
   }
@@ -290,7 +295,7 @@ export default function AppShell({ children }) {
         onOpenChange={setModuleSearchOpen}
         items={visibleItems}
         returnFocusRef={moduleSearchTriggerRef}
-        onNavigate={(path) => { setMobileNavigationOpen(false); navigate(path) }}
+        onNavigate={(path) => { if (!canLeavePage()) return; setMobileNavigationOpen(false); navigate(path) }}
       />
     </div>
   )

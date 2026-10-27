@@ -78,6 +78,20 @@ afterEach(() => {
 })
 
 describe('AppShell', () => {
+  it('keeps the session when the active page blocks navigation with pending changes', () => {
+    renderShell()
+    const savedUser = localStorage.getItem('user')
+    const block = (event) => event.preventDefault()
+    window.addEventListener('app:before-navigation', block)
+    try {
+      fireEvent.click(screen.getAllByRole('button', { name: /cerrar sesión/i })[0])
+      expect(localStorage.getItem('user')).toBe(savedUser)
+      expect(localStorage.getItem('token')).toBe('signed-token')
+    } finally {
+      window.removeEventListener('app:before-navigation', block)
+    }
+  })
+
   it('uses one viewport-bound scroll area for the application content', () => {
     renderShell()
 
