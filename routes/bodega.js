@@ -51,7 +51,7 @@ router.post('/guardar', authorize({ module: 'bodega', action: 'write' }), async 
         connection = await pool.getConnection();
         await connection.beginTransaction();
 
-        const [catCheck] = await connection.execute('SELECT clave_sicar FROM cat_productos WHERE clave_sicar = ?', [clave]);
+        const [catCheck] = await connection.execute('SELECT clave_sicar FROM cat_productos WHERE clave_sicar = ? LOCK IN SHARE MODE', [clave]);
         if (catCheck.length === 0) {
             throw new Error(`El producto con clave ${clave} no existe en el catálogo principal.`);
         }
@@ -99,8 +99,11 @@ router.post('/eliminar', authorize({ module: 'bodega', action: 'write' }), async
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
-        await connection.execute('DELETE FROM bodega_inventario WHERE clave_sicar = ?', [clave]);
-        await connection.execute('INSERT INTO bodega_movimientos (clave_sicar, tipo, cantidad, usuario_id, notas) VALUES (?, "AJUSTE", 0, ?, "Registro de bodega eliminado")', [clave, req.user.id]);
+        const [catalog] = await connection.execute('SELECT clave_sicar FROM cat_productos WHERE clave_sicar = ? LOCK IN SHARE MODE', [clave]);
+        const [removed] = await connection.execute('DELETE FROM bodega_inventario WHERE clave_sicar = ?', [clave]);
+        if (catalog.length || removed.affectedRows) {
+            await connection.execute('INSERT INTO bodega_movimientos (clave_sicar, tipo, cantidad, usuario_id, notas) VALUES (?, "AJUSTE", 0, ?, "Registro de bodega eliminado")', [clave, req.user.id]);
+        }
         await connection.commit();
         res.json({ success: true });
     } catch (error) {
@@ -150,7 +153,7 @@ router.post('/guardar-lote', authorize({ module: 'bodega', action: 'write' }), a
 
             if (cantidadNum === 0) continue;
 
-            const [catCheck] = await connection.execute('SELECT clave_sicar FROM cat_productos WHERE clave_sicar = ?', [clave_sicar]);
+            const [catCheck] = await connection.execute('SELECT clave_sicar FROM cat_productos WHERE clave_sicar = ? LOCK IN SHARE MODE', [clave_sicar]);
             if (catCheck.length === 0) continue;
             const exactClave = catCheck[0].clave_sicar;
 

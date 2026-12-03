@@ -1,0 +1,185 @@
+import { useId, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, CheckCheck, ChevronDown, RotateCcw, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import api from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { inventoryError, inventoryField, inventoryStates, quantity } from './inventoryUtils'
+import useInventoryValidation from './useInventoryValidation'
+import '@/styles/inventory-review.css'
+
+const VISIBLE_PRODUCTS = 30
+
+function ReviewProduct({ product, personId, closed, onAction }) {
+  const heading = useRef(null)
+  const validating = useRef(false)
+  const validationId = useId()
+  const validation = useInventoryValidation()
+  const recount = Boolean(product.reconteo_pendiente)
+  const current = product.cantidad_actual != null && product.contado_por === personId
+  const difference = current && product.diferencia != null && Number(product.diferencia) !== 0
+  const validated = current && (product.validado || product.cero_completado)
+  const canAct = current && !recount && !closed && product.asignacion_id
+  const canValidate = canAct && !validated
+  const history = product.conteos || []
+  const showFirstCount = product.cantidad_inicial != null && (recount || history.length > 1 || product.cantidad_inicial !== product.cantidad_actual)
+  const status = recount ? 'Por volver a contar' : difference ? 'Con diferencia' : null
+
+  function requestRecount(event) {
+    const trigger = event.currentTarget
+    onAction({
+      title: 'Pedir otro conteo',
+      description: `El empleado volverá a contar «${product.descripcion}». El primer conteo quedará guardado.`,
+      url: `/api/inventario/partidas/${product.id}/reconteo`,
+      payload: { version: product.version },
+      submitLabel: 'Pedir otro conteo',
+      returnFocus: (closeEvent) => {
+        closeEvent.preventDefault()
+        const target = trigger.isConnected ? trigger : heading.current
+        target?.focus()
+      },
+    })
+  }
+
+  function validate(event) {
+    if (validating.current) return
+    validating.current = true
+    const trigger = event.currentTarget
+    const focused = document.activeElement === trigger
+    validation.mutate({ id: product.id, version: product.version }, {
+      onSuccess: () => {
+        if (focused && [trigger, document.body].includes(document.activeElement)) heading.current?.focus()
+      },
+      onSettled: () => { validating.current = false },
+    })
+  }
+
+  return (
+    <li className={`inventory-review-product${recount ? ' is-recount' : difference ? ' is-different' : ''}`}>
+      <div className="inventory-review-product-name">
+        <h3 ref={heading} tabIndex={-1} aria-describedby={validated ? validationId : undefined}>{product.descripcion}</h3>
+        <p>{product.codigo_barras || product.clave_sicar}</p>
+        {(status || validated) && <div className="inventory-review-badges">
+          {status && <span className="inventory-review-badge">{status}</span>}
+          {validated && <span id={validationId} className="inventory-review-badge is-confirmed">{product.cero_completado ? 'Cero completado' : 'Conteo validado'}</span>}
+        </div>}
+      </div>
+      <dl className="inventory-review-quantities">
+        <div><dt>Sistema</dt><dd>{quantity(product.existencia)}</dd></div>
+        <div><dt>{current ? 'Contado' : 'Contó esta persona'}</dt><dd>{quantity(current ? product.cantidad_actual : product.cantidad)}</dd></div>
+        {showFirstCount && <div><dt>Primer conteo</dt><dd>{quantity(product.cantidad_inicial)}</dd></div>}
+        {!current && product.cantidad_actual != null && <div><dt>Conteo actual</dt><dd>{quantity(product.cantidad_actual)}</dd></div>}
+      </dl>
+      {(canValidate || (canAct && difference)) && <div className="inventory-review-product-actions">
+        {canValidate && <Button type="button" className="inventory-review-row-action" onClick={validate} aria-disabled={validation.isPending} aria-label={`${validation.isPending ? 'Validando conteo' : 'Validar conteo'} de ${product.descripcion}`}>
+          <Check aria-hidden="true" className="h-4 w-4" />{validation.isPending ? 'Validando…' : 'Validar conteo'}
+        </Button>}
+        {canAct && difference && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending} onClick={requestRecount} aria-label={`Pedir otro conteo de ${product.descripcion}`}>
+          <RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo
+        </Button>}
+      </div>}
+      {validation.error && <p role="alert" className="inventory-review-product-note text-destructive">{inventoryError(validation.error)}</p>}
+      {recount && product.reconteo_nota && <p className="inventory-review-product-note">{product.reconteo_nota}</p>}
+      {history.length > 1 && (
+        <details className="inventory-review-history">
+          <summary>Conteos de esta persona ({history.length})</summary>
+          <ol>{history.map((count, index) => <li key={`${count.contado_en}-${index}`}>{quantity(count.cantidad)}</li>)}</ol>
+        </details>
+      )}
+    </li>
+  )
+}
+
+function ReviewEmployee({ person, products, first, closed, onAction }) {
+  const [open, setOpen] = useState(first)
+  const [visible, setVisible] = useState(VISIBLE_PRODUCTS)
+  return (
+    <details className="inventory-review-employee" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span className="inventory-review-person"><span>{person.nombre}</span>{person.usuario && <small>{person.usuario}</small>}</span>
+        <span>{person.total} {person.total === 1 ? 'producto contado' : 'productos contados'}</span>
+        <ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" />
+      </summary>
+      {open && <div className="inventory-review-employee-body">
+        <ul className="inventory-review-products">
+          {products.slice(0, visible).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+        </ul>
+        {visible < products.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({products.length - visible})</Button>}
+      </div>}
+    </details>
+  )
+}
+
+export default function InventoryReview({ inventoryId, summary, onAction, onOpenAssignment }) {
+  const [search, setSearch] = useState('')
+  const client = useQueryClient()
+  const baseUrl = `/api/inventario/${inventoryId}`
+  const closed = summary.inventario.estado === 'cerrado'
+  const actionPending = useRef(false)
+  const review = useQuery({
+    queryKey: ['inventario', 'revision', inventoryId],
+    queryFn: async ({ signal }) => (await api.get(`${baseUrl}/revision`, { signal })).data.data,
+    retry: false,
+    refetchInterval: 15_000,
+  })
+  const complete = useMutation({
+    mutationFn: async () => (await api.post(`${baseUrl}/completar-ceros`)).data.data,
+    onSuccess: () => client.invalidateQueries({ queryKey: ['inventario'] }),
+    onSettled: () => { actionPending.current = false },
+  })
+  const people = review.data?.usuarios || []
+  const zeroCount = new Set(people.flatMap((person) => person.productos.filter((product) => product.cantidad_actual === 0 && !product.cero_completado && !product.reconteo_pendiente).map((product) => product.id))).size
+  const query = search.trim().toLocaleLowerCase('es-MX')
+  const matches = (value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query)
+  const groups = people.map((person) => ({
+    person,
+    products: !query || matches(person.nombre) || matches(person.usuario) ? person.productos : person.productos.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some(matches)),
+  })).filter((group) => group.products.length)
+  const assignments = (summary.letras || []).filter((letter) => letter.asignacion_id)
+
+  function completeZeros() {
+    if (actionPending.current) return
+    actionPending.current = true
+    complete.mutate()
+  }
+
+  function approve(letter) {
+    onAction({
+      title: `Aprobar letra ${letter.letra}`,
+      description: 'Confirma que revisaste las cantidades de esta letra.',
+      url: `/api/inventario/asignaciones/${letter.asignacion_id}/revisar`,
+      payload: { accion: 'aprobar' },
+      submitLabel: 'Aprobar conteo',
+    })
+  }
+
+  return (
+    <section aria-labelledby="inventory-review-title" className="inventory-review-layout">
+      <div className="inventory-review-header">
+        <div><h2 id="inventory-review-title">Revisar conteos</h2><p>Consulta los productos contados por cada persona.</p></div>
+        <Button type="button" onClick={completeZeros} disabled={closed || !zeroCount || complete.isPending} className="inventory-review-row-action">
+          <CheckCheck aria-hidden="true" className="h-4 w-4" />{complete.isPending ? 'Guardando…' : `Completar productos en cero${zeroCount ? ` (${zeroCount})` : ''}`}
+        </Button>
+      </div>
+      {complete.error && <p role="alert" className="inventory-note text-destructive">{inventoryError(complete.error)}</p>}
+      {complete.isSuccess && <p role="status" className="inventory-review-confirmed">{complete.data.completados === 1 ? '1 producto quedó completado.' : `${complete.data.completados} productos quedaron completados.`} Consulta la lista en <Link to="/inventario/productos-en-cero">Productos en cero</Link>.</p>}
+      {assignments.length > 0 && <details className="inventory-review-employee inventory-review-assignments">
+        <summary><span className="inventory-review-person">Asignaciones de la jornada</span><span>{assignments.filter((letter) => letter.estado === 'en_revision').length} por aprobar</span><ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" /></summary>
+        <ul>
+          {assignments.map((letter) => <li key={letter.asignacion_id}>
+            <p><strong>Letra {letter.letra}</strong> <span>{letter.empleado} · {inventoryStates[letter.estado]}</span></p>
+            {!closed && letter.estado === 'en_revision' && <Button type="button" onClick={() => approve(letter)}>Aprobar letra {letter.letra}</Button>}
+            <Button type="button" variant="outline" onClick={() => onOpenAssignment(letter.asignacion_id)}>Abrir letra {letter.letra}</Button>
+          </li>)}
+        </ul>
+      </details>}
+      {review.isLoading && <p role="status" className="inventory-empty">Cargando conteos…</p>}
+      {review.error && <div role="alert" className="inventory-empty"><p>{inventoryError(review.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => review.refetch()}>Reintentar</Button></div>}
+      {people.length > 0 && <label className="inventory-review-search"><span>Buscar empleado o producto</span><span className="inventory-review-search-field"><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} /></span></label>}
+      {review.data && !groups.length && <p className="inventory-empty">{query ? 'No encontramos empleados ni productos con esa búsqueda.' : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
+      <div className="inventory-review-layout">
+        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${query}`} person={person} products={products} first={!!query || index === 0} closed={closed} onAction={onAction} />)}
+      </div>
+    </section>
+  )
+}

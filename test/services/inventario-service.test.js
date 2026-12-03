@@ -49,7 +49,7 @@ test('rejects invalid counts and versions before acquiring a connection', async 
 test('accepts a physical zero and records the prior value in the same transaction', async () => {
   const pool = database(saveResponses());
   const result = await createInventoryService({ pool }).save({ id: '4', cantidad: 0, version: 0, observacion: ' No encontrado ', user: employee });
-  assert.deepEqual(result, { id: 4, cantidad: 0, observacion: 'No encontrado', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null });
+  assert.deepEqual(result, { id: 4, cantidad: 0, observacion: 'No encontrado', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: false, cero_completado: false });
   assert.ok(pool.calls.some(([sql, values]) => sql.includes('UPDATE inventario_partidas') && values.includes(0)));
   const history = pool.calls.find(([sql]) => sql.includes('INSERT INTO inventario_movimientos'));
   assert.ok(history[1].includes(null));
@@ -83,10 +83,82 @@ test('database failure rolls back count and its history', async () => {
 test('employee cannot create, assign, review or close inventories', async () => {
   const pool = database();
   const service = createInventoryService({ pool });
-  for (const method of ['create', 'assign', 'review', 'close', 'recount', 'reopen', 'exportRows']) {
+  for (const method of ['create', 'assign', 'review', 'close', 'recount', 'reopen', 'exportRows', 'reviewCounts', 'validateCount', 'completeZeros', 'zeroProducts', 'deleteZeroProduct']) {
     await assert.rejects(service[method]({ id: 2, nombre: 'Prueba', usuarioId: 7, letras: ['L'], accion: 'aprobar', user: employee }), { status: 403 });
   }
   assert.equal(pool.calls.length, 0);
+});
+
+test('review attributes saved counts to their actual users and keeps the first count during a recount', async () => {
+  const current = { ...item, descripcion: 'Lápiz', clave_sicar: 'L-1', existencia: '8.00', asignacion_id: 3, estado_asignacion: 'pendiente', reconteo_pendiente: 1 };
+  const first = { ...current, usuario_id: '7', nombre: 'Ana', usuario: 'ana', cantidad_conteo: '4.00', contado_en: '2026-11-25' };
+  const second = { ...current, usuario_id: '8', nombre: 'Luis', usuario: 'luis', cantidad_conteo: '6.00', contado_en: '2026-11-26' };
+  const third = { ...first, cantidad_conteo: '7.00', contado_en: '2026-11-27' };
+  const pool = database([[inventory], [first, second, third]]);
+  const result = await createInventoryService({ pool }).reviewCounts({ id: 2, user: admin });
+  assert.deepEqual(result.usuarios.map(({ id, total }) => [id, total]), [[7, 1], [8, 1]]);
+  assert.deepEqual(result.usuarios.map(({ productos: [product] }) => [product.cantidad, product.cantidad_inicial, product.cantidad_actual]), [[7, 4, null], [6, 4, null]]);
+  assert.deepEqual(result.usuarios[0].productos[0].conteos.map(({ cantidad }) => cantidad), [4, 7]);
+  assert.equal(result.usuarios[0].productos[0].contado_por, null);
+  assert.match(pool.calls[1][0], /m\.deshecho = 0/);
+
+  const updated = [first, second, third].map((row) => ({ ...row, cantidad: '7.00', reconteo_pendiente: 0, validado_por: admin.id }));
+  const active = await createInventoryService({ pool: database([[inventory], updated]) }).reviewCounts({ id: 2, user: admin });
+  assert.deepEqual(active.usuarios.map(({ productos: [product] }) => [product.contado_por, product.validado]), [[7, true], [7, true]]);
+});
+
+test('completes all unresolved zeros in the open inventory in a single update', async () => {
+  const pool = database([[inventory], { affectedRows: 2 }]);
+  const result = await createInventoryService({ pool }).completeZeros({ id: 2, user: admin });
+  assert.deepEqual(result, { completados: 2 });
+  assert.match(pool.calls[3][0], /p\.cantidad = 0 AND p\.reconteo_pendiente = 0/);
+  const closed = database([[{ ...inventory, estado: 'cerrado' }]]);
+  await assert.rejects(createInventoryService({ pool: closed }).completeZeros({ id: 2, user: admin }), { status: 409 });
+});
+
+test('validates the current product version even when other products in the assignment are uncounted', async () => {
+  const counted = { ...item, cantidad: '2.00', version: 1, contado_por: employee.id };
+  const locked = (row) => [[row], [inventory], [assignment], [row]];
+  const pool = database([...locked(counted), { affectedRows: 1 }]);
+  assert.deepEqual(await createInventoryService({ pool }).validateCount({ id: 4, version: 1, user: admin }),
+    { id: 4, version: 1, validado: true });
+  assert.deepEqual(pool.calls.find(([sql]) => sql.startsWith('UPDATE'))[1], [admin.id, 4]);
+  assert.deepEqual(pool.calls.slice(-2), [['commit'], ['release']]);
+  const already = database(locked({ ...counted, validado_por: admin.id }));
+  await createInventoryService({ pool: already }).validateCount({ id: 4, version: 1, user: admin });
+  assert.equal(already.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
+  for (const invalid of [{ ...counted, version: 2 }, { ...counted, cantidad: null }, { ...counted, reconteo_pendiente: 1 }]) {
+    const conflict = database(locked(invalid));
+    await assert.rejects(createInventoryService({ pool: conflict }).validateCount({ id: 4, version: 1, user: admin }), { status: 409 });
+    assert.equal(conflict.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
+  }
+});
+
+test('undo restores the prior counter and clears validations on a changed quantity', async () => {
+  const movement = { id: 9, partida_id: 4, usuario_id: admin.id, cantidad_anterior: '2.00', observacion_anterior: '', version_despues: 2, deshecho: 0, tipo: 'conteo' };
+  const counted = { ...item, cantidad: '3.00', version: 2, contado_por: admin.id, validado_por: admin.id };
+  const previouslyCounted = new Date('2026-11-27T09:00:00Z');
+  const pool = database([[movement], [item], [inventory], [assignment], [counted], [movement],
+    [{ usuario_id: employee.id, creado_en: previouslyCounted }], { affectedRows: 1 }, { affectedRows: 1 }]);
+  const result = await createInventoryService({ pool }).undo({ id: 9, user: admin });
+  assert.equal(result.cantidad, 2);
+  const [sql, parameters] = pool.calls.find(([query]) => query.includes('UPDATE inventario_partidas'));
+  assert.match(sql, /validado_por = NULL/);
+  assert.ok(parameters.includes(employee.id));
+  assert.ok(parameters.includes(previouslyCounted));
+});
+
+test('zero product removal verifies the current catalog and protects warehouse history', async () => {
+  const zero = { ...item, clave_sicar: 'L-1', cantidad: '0.00', cero_completado_por: admin.id };
+  const dependencies = [{ table_name: 'bodega_movimientos' }];
+  const responses = [[item], [inventory], [assignment], [zero], [{ clave_sicar: 'L-1', existencia: '0.00' }], [], dependencies];
+  const blocked = database([...responses, [{ clave_sicar: 'L-1' }]]);
+  await assert.rejects(createInventoryService({ pool: blocked }).deleteZeroProduct({ id: 2, partidaId: 4, user: admin }), { status: 409 });
+  assert.equal(blocked.calls.some(([sql]) => sql.startsWith('DELETE')), false);
+  const pool = database([...responses, [], { affectedRows: 1 }, { insertId: 9 }]);
+  assert.deepEqual(await createInventoryService({ pool }).deleteZeroProduct({ id: 2, partidaId: 4, user: admin }), { id: 4 });
+  assert.equal(pool.calls.filter(([sql]) => sql.startsWith('DELETE')).length, 1);
+  assert.ok(pool.calls.some(([sql, params]) => sql.includes('INSERT INTO inventario_movimientos') && params.includes('eliminacion_catalogo')));
 });
 
 test('cannot submit incomplete counts but zero is already counted', async () => {
@@ -104,7 +176,7 @@ test('undo only restores an unchanged count by the original author', async () =>
   const undoResponses = (change = {}) => [[movement], [item], [inventory], [assignment], [{ ...item, cantidad: '2.50', version: 1 }], [{ ...movement, ...change }], { affectedRows: 1 }, { affectedRows: 1 }];
   const pool = database(undoResponses());
   const result = await createInventoryService({ pool }).undo({ id: 8, user: employee });
-  assert.deepEqual(result, { id: 4, cantidad: null, observacion: '', version: 2, reconteo_pendiente: 0, reconteo_nota: null });
+  assert.deepEqual(result, { id: 4, cantidad: null, observacion: '', version: 2, reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: false, cero_completado: false });
   for (const change of [{ usuario_id: 9 }, { version_despues: 0 }, { deshecho: 1 }, { tipo: 'reconteo' }]) {
     const invalid = database(undoResponses(change));
     await assert.rejects(createInventoryService({ pool: invalid }).undo({ id: 8, user: employee }), (error) => [403, 409].includes(error.status));
@@ -124,9 +196,11 @@ test('returning requires a reason and preserves previously entered counts', asyn
 });
 
 test('employee products never expose expected stock and disallow differences filtering', async () => {
-  const pool = database([[{ ...assignment, inventario_nombre: 'Inventario', inventario_estado: 'abierto', empleado: 'Ana', total: 1, contados: 1 }], [{ total: 1 }], [{ id: 4, clave_sicar: 'L-1', codigo_barras: '750', descripcion: 'Lápiz', cantidad: '2.50', observacion: '', version: 1, existencia: '99.00', diferencia: '-96.50' }]]);
+  const pool = database([[{ ...assignment, inventario_nombre: 'Inventario', inventario_estado: 'abierto', empleado: 'Ana', total: 1, contados: 1 }], [{ total: 1 }], [{ id: 4, clave_sicar: 'L-1', codigo_barras: '750', descripcion: 'Lápiz', cantidad: '2.50', observacion: '', version: 1, existencia: '99.00', diferencia: '-96.50', diferencia_sistema: 1, cantidad_inicial: '0.00' }]]);
   const result = await createInventoryService({ pool }).products({ id: 3, user: employee });
   assert.equal(result.productos[0].cantidad, 2.5);
+  assert.equal(result.productos[0].cantidad_inicial, 0);
+  assert.equal(result.productos[0].diferencia_sistema, true);
   assert.equal('existencia' in result.productos[0], false);
   assert.equal('diferencia' in result.productos[0], false);
   await assert.rejects(createInventoryService({ pool: database() }).products({ id: 3, estado: 'diferencias', user: employee }), { status: 403 });
@@ -201,14 +275,16 @@ test('admin corrects submitted and approved quantities without reopening closed 
   await assert.rejects(createInventoryService({ pool: closed }).save({ id: 4, cantidad: 3, version: 0, user: admin }), { status: 409 });
 });
 
-test('single-item recount requires a note and version, preserves history and resets approval', async () => {
+test('single-item recount accepts a missing note, validates versions and resets approval while preserving history', async () => {
   const service = createInventoryService({ pool: database() });
-  await assert.rejects(service.recount({ id: 4, nota: ' ', version: 0, user: admin }), { status: 422 });
   await assert.rejects(service.recount({ id: 4, nota: 'Revisar', version: '0', user: admin }), { status: 422 });
   const previous = { ...item, cantidad: '8.50', observacion: 'Estante dos', version: 2 };
+  const withoutNote = database([[item], [inventory], [assignment], [previous], { insertId: 9 }, { affectedRows: 1 }, { affectedRows: 1 }]);
+  const defaulted = await createInventoryService({ pool: withoutNote }).recount({ id: 4, version: 2, user: admin });
+  assert.match(defaulted.reconteo_nota, /Vuelve a contar/);
   const pool = database([[item], [inventory], [{ ...assignment, estado: 'aprobada' }], [previous], { insertId: 9 }, { affectedRows: 1 }, { affectedRows: 1 }]);
   const result = await createInventoryService({ pool }).recount({ id: 4, nota: '  Contar cajas  ', version: 2, user: admin });
-  assert.deepEqual(result, { id: 4, cantidad: null, observacion: 'Estante dos', version: 3, reconteo_pendiente: 1, reconteo_nota: 'Contar cajas' });
+  assert.deepEqual(result, { id: 4, cantidad: null, observacion: 'Estante dos', version: 3, reconteo_pendiente: 1, reconteo_nota: 'Contar cajas', diferencia_sistema: false, cero_completado: false });
   const history = pool.calls.find(([sql]) => sql.includes('INSERT INTO inventario_movimientos'));
   assert.ok(history[1].includes('8.50'));
   assert.ok(history[1].includes('reconteo'));
@@ -286,6 +362,8 @@ test('export reads approved rows from one transaction and preserves product code
   assert.deepEqual(pool.calls.slice(-2), [['commit'], ['release']]);
   const selected = pool.calls.find(([sql]) => sql.includes('FROM inventario_partidas'));
   assert.ok(selected[0].includes("a.estado = 'aprobada'"));
+  assert.ok(selected[0].includes('p.validado_por IS NOT NULL'));
+  assert.ok(selected[0].includes('p.cero_completado_por IS NOT NULL'));
   assert.ok(selected[0].includes('p.cantidad IS NOT NULL'));
   assert.ok(selected[0].includes('p.reconteo_pendiente = 0'));
   const empty = database([[inventory], []]);

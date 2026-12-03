@@ -1,0 +1,130 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import '@testing-library/jest-dom/vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, expect, it, vi } from 'vitest'
+import api from '@/lib/api'
+import InventoryReview from './InventoryReview'
+import InventoryZeroProducts from './InventoryZeroProducts'
+
+const adapter = api.defaults.adapter
+const clients = []
+
+afterEach(() => {
+  cleanup()
+  clients.splice(0).forEach((client) => client.clear())
+  api.defaults.adapter = adapter
+})
+
+function setup(component, handleRequest) {
+  api.defaults.adapter = async (config) => ({ config, data: { data: await handleRequest(config) }, status: 200, headers: {} })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  clients.push(client)
+  render(<QueryClientProvider client={client}><MemoryRouter>{component}</MemoryRouter></QueryClientProvider>)
+}
+
+it('groups products by the person who counted them and keeps initial quantities visible when requesting recounts', async () => {
+  const onAction = vi.fn()
+  const first = { id: 3, descripcion: 'Cuaderno', cantidad: 3, cantidad_actual: 3, contado_por: 10, cantidad_inicial: 1, existencia: 7, diferencia: -4, asignacion_id: 8, version: 3 }
+  const second = { id: 7, descripcion: 'Lápiz', cantidad: 5, cantidad_actual: null, cantidad_inicial: 5, existencia: 9, diferencia: null, reconteo_pendiente: 1, reconteo_nota: 'Revisa la caja' }
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} onAction={onAction} />, () => ({
+    usuarios: [
+      { id: 10, nombre: 'María', total: 1, productos: [first] },
+      { id: 11, nombre: 'Mauricio', total: 1, productos: [second] },
+    ],
+  }))
+  const initial = await screen.findByText('Cuaderno')
+  const group = initial.closest('details')
+  expect(within(group).getByText('María')).toBeVisible()
+  expect(within(group).getByText('1 producto contado')).toBeVisible()
+  expect(within(group).getByText('Primer conteo')).toBeVisible()
+  expect(within(group).getByText('Con diferencia')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Pedir otro conteo de Cuaderno' }))
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/inventario/partidas/3/reconteo', payload: { version: 3 } }))
+  expect(onAction.mock.calls[0][0]).not.toHaveProperty('field')
+
+  fireEvent.click(screen.getByText('Mauricio'))
+  expect(await screen.findByText('Lápiz')).toBeVisible()
+  expect(screen.getByText('Por volver a contar')).toBeVisible()
+  expect(screen.getByText('Revisa la caja')).toBeVisible()
+})
+
+it('validates only the active counter’s product and refreshes the version after a conflict', async () => {
+  const requests = []
+  let version = 3
+  let validado = false
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method, data }) => {
+    if (method === 'post') {
+      requests.push({ url, payload: JSON.parse(data) })
+      if (version === 3) {
+        version = 4
+        throw { response: { status: 409, data: { error: 'La cantidad cambió.' } } }
+      }
+      validado = true
+      return { id: 3, version, validado }
+    }
+    const product = { id: 3, descripcion: 'Cuaderno', cantidad: 3, cantidad_actual: 3, contado_por: 11, cantidad_inicial: 3, existencia: 7, diferencia: -4, asignacion_id: 8, version, validado }
+    return { usuarios: [
+      { id: 10, nombre: 'María', total: 1, productos: [product] },
+      { id: 11, nombre: 'Mauricio', total: 1, productos: [product] },
+    ] }
+  })
+  const earlier = (await screen.findByText('Cuaderno')).closest('details')
+  expect(within(earlier).getByText('Contó esta persona')).toBeVisible()
+  expect(within(earlier).queryByRole('button', { name: 'Validar conteo de Cuaderno' })).toBeNull()
+  fireEvent.click(screen.getByText('Mauricio'))
+  const validate = await screen.findByRole('button', { name: 'Validar conteo de Cuaderno' })
+  fireEvent.click(validate)
+  expect(await screen.findByRole('alert')).toHaveTextContent('La cantidad cambió.')
+  fireEvent.click(validate)
+  expect(await screen.findByText('Conteo validado')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Validar conteo de Cuaderno' })).toBeNull()
+  expect(requests).toEqual([
+    { url: '/api/inventario/partidas/3/validar', payload: { version: 3 } },
+    { url: '/api/inventario/partidas/3/validar', payload: { version: 4 } },
+  ])
+})
+
+it('completes current zeros with a single button and updates their review status', async () => {
+  const requests = []
+  let completed = false
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method }) => {
+    if (method === 'post') {
+      requests.push(url)
+      completed = true
+      return { completados: 1 }
+    }
+    return { usuarios: [{ id: 10, nombre: 'María', total: 1, productos: [{ id: 3, descripcion: 'Cuaderno', cantidad: 0, cantidad_actual: 0, contado_por: 10, cantidad_inicial: 0, existencia: 4, diferencia: -4, cero_completado: completed }] }] }
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Completar productos en cero (1)' }))
+  expect(await screen.findByText('Cero completado')).toBeVisible()
+  expect(await screen.findByRole('status')).toHaveTextContent('1 producto quedó completado.')
+  expect(screen.getByRole('button', { name: 'Completar productos en cero' })).toBeDisabled()
+  expect(requests).toEqual(['/api/inventario/1/completar-ceros'])
+})
+
+it('requires confirming removal of an eligible product and explains why other rows cannot be removed', async () => {
+  const deleted = []
+  setup(<InventoryZeroProducts inventoryId={2} />, ({ url, method }) => {
+    if (method === 'delete') {
+      deleted.push(url)
+      return { id: 7 }
+    }
+    return { productos: [
+      ...(!deleted.length ? [{ id: 7, descripcion: 'Lápiz', cantidad: 0, existencia: 0, completo: true, puede_eliminar: true }] : []),
+      { id: 8, descripcion: 'Cinta', cantidad: 0, existencia: 2, completo: true, puede_eliminar: false, motivo: 'El catálogo marca existencia' },
+    ] }
+  })
+  const button = await screen.findByRole('button', { name: 'Eliminar Lápiz' })
+  expect(screen.queryByRole('button', { name: 'Eliminar Cinta' })).toBeNull()
+  expect(screen.getByText('El catálogo marca existencia')).toBeVisible()
+  fireEvent.click(button)
+  expect(deleted).toEqual([])
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(button)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar eliminación' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('«Lápiz» se eliminó del catálogo.')
+  expect(screen.queryByRole('button', { name: 'Eliminar Lápiz' })).toBeNull()
+  expect(deleted).toEqual(['/api/inventario/2/productos-en-cero/7'])
+})

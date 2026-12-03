@@ -50,9 +50,9 @@ export default function AppShell({ children }) {
   const visiblePrimaryItems = primaryItems.filter((item) => canAccess(user, item.path.slice(1)))
   const visibleAdminItems = user.rol === 'admin' ? adminItems : []
   const visibleItems = [...visiblePrimaryItems, ...visibleAdminItems]
-  const currentItem = visibleItems.find((item) => item.path === location.pathname)
+  const currentItem = visibleItems.find((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
   const CurrentIcon = currentItem?.icon || Package
-  const currentSection = adminItems.some((item) => item.path === location.pathname) ? 'Administración' : 'Operación diaria'
+  const currentSection = adminItems.some((item) => item.path === currentItem?.path) ? 'Administración' : 'Operación diaria'
   const searchShortcut = location.pathname === '/clientes' ? 'Ctrl+Shift+K' : 'Ctrl+K'
 
   useEffect(() => {
@@ -197,7 +197,7 @@ export default function AppShell({ children }) {
             <NavigationLink
               key={item.path}
               item={item}
-              active={location.pathname === item.path}
+              active={currentItem?.path === item.path}
               onNavigate={() => setMobileNavigationOpen(false)}
             />
           ))}
@@ -212,7 +212,7 @@ export default function AppShell({ children }) {
                   <NavigationLink
                     key={item.path}
                     item={item}
-                    active={location.pathname === item.path}
+                    active={currentItem?.path === item.path}
                     onNavigate={() => setMobileNavigationOpen(false)}
                   />
                 ))}

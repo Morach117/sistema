@@ -1,0 +1,310 @@
+.inventory-review-layout {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.inventory-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .875rem;
+}
+
+.inventory-review-header h2 {
+  font-size: 1.375rem;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.inventory-review-header p {
+  margin-top: .375rem;
+  color: hsl(var(--muted-foreground));
+  font-size: .9375rem;
+}
+
+.inventory-review-search {
+  display: grid;
+  gap: .375rem;
+  width: min(100%, 28rem);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.inventory-review-search-field {
+  position: relative;
+  display: block;
+}
+
+.inventory-review-search-field > svg {
+  position: absolute;
+  inset: .875rem auto auto .75rem;
+  color: hsl(var(--muted-foreground));
+  pointer-events: none;
+}
+
+.inventory-review-search-field > input {
+  padding-left: 2.25rem;
+  font-weight: 400;
+}
+
+.inventory-review-employee {
+  min-width: 0;
+  border: 1px solid hsl(var(--border));
+  border-radius: .75rem;
+  background: hsl(var(--card));
+}
+
+.inventory-review-employee > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .75rem;
+  min-height: 3.75rem;
+  padding: .75rem 1rem;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+
+.inventory-review-employee > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inventory-review-employee > summary:hover {
+  background: hsl(var(--muted) / .55);
+}
+
+.inventory-review-employee > summary:focus-visible,
+.inventory-review-history > summary:focus-visible,
+.inventory-review-confirmed a:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.inventory-review-person {
+  display: grid;
+  gap: .125rem;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.inventory-review-person small,
+.inventory-review-employee > summary > span:nth-child(2) {
+  color: hsl(var(--muted-foreground));
+  font-size: .8125rem;
+  font-weight: 500;
+}
+
+.inventory-review-employee[open] > summary .inventory-review-chevron {
+  transform: rotate(180deg);
+}
+
+.inventory-review-employee-body,
+.inventory-review-assignments > ul {
+  display: grid;
+  gap: .75rem;
+  padding: .75rem;
+  border-top: 1px solid hsl(var(--border));
+}
+
+.inventory-review-assignments li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .625rem;
+}
+
+.inventory-review-assignments li p {
+  flex: 1 1 15rem;
+  overflow-wrap: anywhere;
+}
+
+.inventory-review-assignments li p span {
+  color: hsl(var(--muted-foreground));
+  font-size: .875rem;
+}
+
+.inventory-review-products {
+  display: grid;
+  gap: .625rem;
+}
+
+.inventory-review-products:empty {
+  display: none;
+}
+
+.inventory-review-product {
+  --review-status: var(--warning);
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: .75rem 1rem;
+  padding: .875rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: .625rem;
+  background: hsl(var(--background));
+}
+
+.inventory-review-product.is-different,
+.inventory-review-product.is-recount {
+  border-inline-start: 3px solid hsl(var(--review-status));
+  background: hsl(var(--review-status) / .055);
+}
+
+.inventory-review-product.is-different {
+  --review-status: var(--destructive);
+}
+
+.inventory-review-product-name {
+  overflow-wrap: anywhere;
+}
+
+.inventory-review-product-name h3 {
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+.inventory-review-product-name p {
+  color: hsl(var(--muted-foreground));
+  font-size: .8125rem;
+}
+
+.inventory-review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+
+.inventory-review-badge {
+  display: inline-block;
+  margin-top: .375rem;
+  border-radius: .375rem;
+  padding: .1875rem .4375rem;
+  background: hsl(var(--review-status) / .1);
+  color: hsl(var(--review-status));
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.inventory-review-badge.is-confirmed {
+  --review-status: var(--success);
+  border: 1px solid hsl(var(--success) / .35);
+  color: hsl(var(--foreground));
+}
+
+.inventory-review-quantities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  min-width: 0;
+}
+
+.inventory-review-quantities div {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.inventory-review-quantities dt {
+  color: hsl(var(--muted-foreground));
+  font-size: .8125rem;
+}
+
+.inventory-review-quantities dd {
+  margin: .125rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-review-row-action {
+  gap: .5rem;
+  min-height: 2.75rem;
+  height: auto;
+  white-space: normal;
+  text-align: center;
+}
+
+.inventory-review-product-actions {
+  display: grid;
+  align-self: center;
+  gap: .5rem;
+}
+
+.inventory-review-row-action[aria-disabled="true"] {
+  opacity: .6;
+  cursor: wait;
+}
+
+.inventory-review-product-note,
+.inventory-review-history {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  color: hsl(var(--muted-foreground));
+  font-size: .875rem;
+}
+
+.inventory-review-product-note[role="alert"] {
+  color: hsl(var(--destructive));
+}
+
+.inventory-review-history summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 2rem;
+  padding: .375rem 0;
+  color: hsl(var(--foreground));
+  cursor: pointer;
+}
+
+.inventory-review-history ol {
+  display: flex;
+  gap: .5rem 1.75rem;
+  flex-wrap: wrap;
+  padding: .25rem .25rem .25rem 1.25rem;
+  list-style: decimal;
+}
+
+.inventory-review-more {
+  justify-self: start;
+}
+
+.inventory-review-confirmed {
+  padding: .75rem 1rem;
+  border: 1px solid hsl(var(--success) / .35);
+  border-radius: .625rem;
+  background: hsl(var(--success) / .06);
+  color: hsl(var(--foreground));
+  font-size: .9375rem;
+}
+
+.inventory-review-confirmed a {
+  color: hsl(var(--primary));
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.inventory-delete-product {
+  color: hsl(var(--destructive));
+}
+
+@media (min-width: 960px) {
+  .inventory-review-product { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) 11rem; }
+}
+
+@media (max-width: 720px) {
+  .inventory-review-product { grid-template-columns: minmax(0, 1fr); }
+  .inventory-review-product .inventory-review-row-action { justify-self: start; }
+  .inventory-review-product-actions { display: flex; flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+  .inventory-review-header .inventory-review-row-action,
+  .inventory-review-product .inventory-review-row-action,
+  .inventory-review-more { width: 100%; }
+  .inventory-review-employee > summary { gap: .375rem .625rem; }
+  .inventory-review-employee > summary > span { grid-column: 1 / 3; }
+  .inventory-review-employee > summary > svg { grid-column: 3; grid-row: 1 / 3; }
+}

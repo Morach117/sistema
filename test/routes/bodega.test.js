@@ -55,3 +55,28 @@ test('keeps the unfiltered bodega response bounded to 100 rows', async () => {
     database.execute = originalExecute;
   }
 });
+
+test('warehouse deletion does not create a movement for a product already deleted from the catalog', async () => {
+  const originalGetConnection = database.getConnection;
+  const calls = [];
+  database.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    release() {},
+    async execute(sql) {
+      calls.push(sql);
+      return [sql.startsWith('DELETE') ? { affectedRows: 0 } : []];
+    },
+  });
+  try {
+    const response = responseRecorder();
+    await routeHandler(bodegaRouter, 'post', '/eliminar')(
+      { body: { clave_sicar: 'SKU-1' }, user: { id: 1, rol: 'admin' } }, response,
+    );
+    assert.deepEqual(response.body, { success: true });
+    assert.match(calls[0], /FROM cat_productos.*LOCK IN SHARE MODE/);
+    assert.equal(calls.some((sql) => sql.startsWith('INSERT INTO bodega_movimientos')), false);
+  } finally {
+    database.getConnection = originalGetConnection;
+  }
+});

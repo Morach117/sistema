@@ -36,6 +36,26 @@ test('assignment, review, creation and closure remain admin-only even with inven
     .set('Authorization', `Bearer ${token()}`)).status, 403);
 });
 
+test('review by employee and zero product controls accept only the administrator and route identities', async () => {
+  const calls = [];
+  const app = build(Object.fromEntries(['reviewCounts', 'completeZeros', 'zeroProducts', 'deleteZeroProduct'].map((method) => [
+    method, async (input) => { calls.push([method, input]); return {}; },
+  ])));
+  const routes = [
+    ['get', '/1/revision', 'reviewCounts'],
+    ['post', '/1/completar-ceros', 'completeZeros'],
+    ['get', '/1/productos-en-cero', 'zeroProducts'],
+    ['delete', '/1/productos-en-cero/9', 'deleteZeroProduct'],
+  ];
+  for (const [verb, path] of routes) {
+    await request(app)[verb](`/api/inventario${path}`).set('Authorization', `Bearer ${token()}`).expect(403);
+    await request(app)[verb](`/api/inventario${path}`).set('Authorization', `Bearer ${token('admin')}`).expect(200);
+  }
+  assert.deepEqual(calls.map(([method, { id, partidaId, user }]) => [method, id, partidaId, user.id]), routes.map(
+    ([verb, , method]) => [method, '1', verb === 'delete' ? '9' : undefined, 7],
+  ));
+});
+
 test('employee listing and products pass authenticated identity and allowlisted query fields', async () => {
   const calls = [];
   const app = build({
@@ -105,6 +125,20 @@ test('recount validates version with authenticated admin and ignores incoming qu
   assert.equal(input.user.id, 7);
 });
 
+test('validating a count requires admin and forwards only the product and its expected version', async () => {
+  let input;
+  const app = build({ async validateCount(value) { input = value; return { id: 3, version: 4, validado: true }; } });
+  const path = '/api/inventario/partidas/3/validar';
+  await request(app).post(path).set('Authorization', `Bearer ${token()}`).send({ version: 4 }).expect(403);
+  const result = await request(app).post(path).set('Authorization', `Bearer ${token('admin')}`)
+    .send({ version: 4, cantidad: 80, user: { id: 99 } }).expect(200);
+  assert.deepEqual(Object.keys(input).sort(), ['id', 'user', 'version']);
+  assert.equal(input.id, '3');
+  assert.equal(input.version, 4);
+  assert.equal(input.user.id, 7);
+  assert.equal(result.body.data.validado, true);
+});
+
 test('reopening accepts only the route identity and authenticated administrator', async () => {
   let input;
   const app = build({ async reopen(value) { input = value; return { id: 1, estado: 'abierto' }; } });
@@ -132,4 +166,34 @@ test('downloads a genuine XLSX from authorized database rows with numeric counts
   assert.match(response.headers['content-disposition'], /attachment; filename="inventario-1.xlsx"/);
   const workbook = XLSX.read(response.body, { type: 'buffer' });
   assert.deepEqual(XLSX.utils.sheet_to_json(workbook.Sheets['Inventario Completo']), [{ Codigo: '001234', Existencia: 0 }]);
+});
+
+test('photo permission and gallery routes are admin-only and ignore spoofed authors', async () => {
+  const calls = [];
+  const app = build({ async photoPermissions(input) { calls.push(input); return []; }, async setPhotoPermission(input) { calls.push(input); return {}; }, async photos(input) { calls.push(input); return { total: 0, productos: [] }; } });
+  for (const path of ['/permisos-fotografias', '/fotografias']) {
+    await request(app).get(`/api/inventario${path}`).set('Authorization', `Bearer ${token()}`).expect(403);
+    await request(app).get(`/api/inventario${path}`).set('Authorization', `Bearer ${token('admin', [])}`).expect(200);
+  }
+  await request(app).put('/api/inventario/permisos-fotografias/8').set('Authorization', `Bearer ${token()}`).send({ permitido: true }).expect(403);
+  await request(app).put('/api/inventario/permisos-fotografias/8').set('Authorization', `Bearer ${token('admin', [])}`).send({ permitido: true, user: { id: 99 } }).expect(200);
+  assert.equal(calls.at(-1).user.id, 7);
+  assert.deepEqual(Object.keys(calls.at(-1)).sort(), ['permitido', 'user', 'usuarioId']);
+});
+
+test('photo upload forwards only bounded file bytes and operation id; image response is private and nosniff', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
+  let uploaded;
+  const app = build({ async savePhoto(input) { uploaded = input; return { id: 3, foto: { id: 9 } }; }, async photoFile(input) { assert.equal(input.user.id, 7); return { mime: 'image/png', contenido: png }; } });
+  await request(app).post('/api/inventario/partidas/3/fotografia').set('Authorization', `Bearer ${token()}`)
+    .field('operacionId', 'a14b6c33-166c-45b9-adb2-133cd080f009').attach('fotografia', png, { filename: 'producto.png', contentType: 'image/png' }).expect(201);
+  assert.equal(uploaded.user.id, 7);
+  assert.ok(uploaded.file.buffer.equals(png));
+  assert.equal(uploaded.operacionId, 'a14b6c33-166c-45b9-adb2-133cd080f009');
+  await request(app).post('/api/inventario/partidas/3/fotografia').set('Authorization', `Bearer ${token()}`)
+    .attach('fotografia', Buffer.from('<svg/>'), { filename: 'bad.svg', contentType: 'image/svg+xml' }).expect(422);
+  const image = await request(app).get('/api/inventario/fotografias/9/archivo').set('Authorization', `Bearer ${token()}`).expect(200);
+  assert.equal(image.headers['content-type'], 'image/png');
+  assert.equal(image.headers['x-content-type-options'], 'nosniff');
+  assert.match(image.headers['cache-control'], /private, no-store/);
 });
