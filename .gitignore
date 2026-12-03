@@ -43,7 +43,11 @@ Thumbs.db
 .agents/
 .worktrees/
 .superpowers/
+.codex-remote-attachments/
+graphify-out/
+artifacts/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+.playwright/
 # Portable Chromium used only for compatibility checks
 .playwright/edge109/
