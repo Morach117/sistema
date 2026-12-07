@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Camera, ImageOff, Upload, X } from 'lucide-react'
 import api from '@/lib/api'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { inventoryOperationId } from './inventoryOffline'
 import { inventoryError } from './inventoryUtils'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_DIMENSION = 1600
+const REENCODE_THRESHOLD_BYTES = 400 * 1024
+
+function shouldUseNativeCamera() {
+  if (typeof navigator === 'undefined') return true
+  if (!navigator.mediaDevices?.getUserMedia) return true
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+}
 
 function cameraErrorMessage(failure) {
   const name = failure?.name || ''
@@ -21,6 +29,61 @@ function cameraErrorMessage(failure) {
     return 'La cámara está ocupada por otra aplicación. Ciérrala e intenta de nuevo.'
   }
   return 'No se pudo abrir la cámara. Verifica los permisos del dispositivo.'
+}
+
+function asciiAt(bytes, start, end) {
+  let out = ''
+  for (let index = start; index < end && index < bytes.length; index += 1) {
+    out += String.fromCharCode(bytes[index])
+  }
+  return out
+}
+
+function detectMimeFromBytes(bytes) {
+  if (bytes.length >= 24 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a &&
+    asciiAt(bytes, 12, 16) === 'IHDR') {
+    return 'image/png'
+  }
+  if (bytes.length >= 12 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (bytes.length >= 20 &&
+    asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 12) === 'WEBP' &&
+    ['VP8 ', 'VP8L', 'VP8X'].includes(asciiAt(bytes, 12, 16))) {
+    return 'image/webp'
+  }
+  return null
+}
+
+function looksLikeSvg(bytes, file) {
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) return true
+  const head = asciiAt(bytes, 0, 128).trimStart().toLowerCase()
+  return head.startsWith('<svg') || head.startsWith('<?xml')
+}
+
+function hasCleanJpegEnding(bytes) {
+  return bytes.length >= 12 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9
+}
+
+function extensionForMime(mime) {
+  if (mime === 'image/png') return 'png'
+  if (mime === 'image/webp') return 'webp'
+  return 'jpg'
+}
+
+async function readFileBytes(file) {
+  if (typeof file.arrayBuffer === 'function') return new Uint8Array(await file.arrayBuffer())
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(new Uint8Array(reader.result))
+      reader.onerror = () => reject(new Error('No se pudo leer la fotografía tomada.'))
+      reader.readAsArrayBuffer(file)
+    })
+  }
+  return new Uint8Array(await new Response(file).arrayBuffer())
 }
 
 function renderToJpegFile(source, sourceWidth, sourceHeight) {
@@ -53,12 +116,20 @@ function renderToJpegFile(source, sourceWidth, sourceHeight) {
   })
 }
 
-async function normalizeCapturedFile(file) {
-  if (ALLOWED_TYPES.includes(file.type) && file.size <= MAX_BYTES) return file
-  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
-    throw new Error('Solo se permiten fotografías JPG, PNG o WebP.')
+async function decodeAndCompressToJpeg(blob) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob)
+      try {
+        return await renderToJpegFile(bitmap, bitmap.width, bitmap.height)
+      } finally {
+        bitmap.close?.()
+      }
+    } catch {
+      // Fall back to HTMLImageElement if createImageBitmap cannot decode this camera image.
+    }
   }
-  const objectUrl = URL.createObjectURL(file)
+  const objectUrl = URL.createObjectURL(blob)
   try {
     const image = await new Promise((resolve, reject) => {
       const element = new Image()
@@ -70,6 +141,36 @@ async function normalizeCapturedFile(file) {
   } finally {
     URL.revokeObjectURL(objectUrl)
   }
+}
+
+async function normalizeCapturedFile(rawFile) {
+  // Read bytes immediately into RAM so Android Chrome cannot revoke the temporary content:// handle later.
+  const bytes = await readFileBytes(rawFile)
+  if (!bytes.length) throw new Error('La fotografía está vacía. Intenta tomarla de nuevo.')
+  if (looksLikeSvg(bytes, rawFile)) throw new Error('Solo se permiten fotografías JPG, PNG o WebP.')
+
+  const detectedMime = detectMimeFromBytes(bytes)
+  const memoryBlob = new Blob([bytes], { type: detectedMime || rawFile.type || 'image/jpeg' })
+  const needsReencode =
+    !detectedMime ||
+    bytes.byteLength > MAX_BYTES ||
+    (detectedMime === 'image/jpeg' && (bytes.byteLength > REENCODE_THRESHOLD_BYTES || !hasCleanJpegEnding(bytes)))
+
+  if (needsReencode) {
+    try {
+      return await decodeAndCompressToJpeg(memoryBlob)
+    } catch (failure) {
+      if (detectedMime && ALLOWED_TYPES.includes(detectedMime) && bytes.byteLength <= MAX_BYTES) {
+        return new File([bytes], `producto.${extensionForMime(detectedMime)}`, { type: detectedMime })
+      }
+      if (!detectedMime && (!rawFile.type || !rawFile.type.startsWith('image/'))) {
+        throw new Error('Solo se permiten fotografías JPG, PNG o WebP.')
+      }
+      throw failure
+    }
+  }
+
+  return new File([bytes], `producto.${extensionForMime(detectedMime)}`, { type: detectedMime })
 }
 
 export function InventoryPhotoPreview({ foto, description, file }) {
@@ -96,8 +197,10 @@ export function InventoryPhotoPreview({ foto, description, file }) {
 }
 
 export default function InventoryProductPhoto({ product, canUpload, onUpload, disabled }) {
+  const inputId = useId()
   const [error, setError] = useState(null)
   const [startingCamera, setStartingCamera] = useState(false)
+  const [processingCapture, setProcessingCapture] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
   const [captured, setCaptured] = useState(null)
   const [uploading, setUploading] = useState(false)
@@ -105,6 +208,7 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const inputRef = useRef(null)
+  const useNativeCamera = shouldUseNativeCamera()
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -132,7 +236,7 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
     if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {})
   }, [cameraOpen])
 
-  async function openCamera() {
+  async function openLiveCamera() {
     setError(null)
     setCaptured(null)
     stopCamera()
@@ -180,15 +284,19 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
   }
 
   async function handleNativeCapture(event) {
-    const rawFile = event.target.files?.[0]
-    event.target.value = ''
+    const input = event.target
+    const rawFile = input.files?.[0]
     if (!rawFile) return
     setError(null)
+    setProcessingCapture(true)
     try {
       const file = await normalizeCapturedFile(rawFile)
-      setCaptured({ file, operacionId: inventoryOperationId() })
+      if (mounted.current) setCaptured({ file, operacionId: inventoryOperationId() })
     } catch (failure) {
-      setError(failure.message || 'Solo se permiten fotografías JPG, PNG o WebP de hasta 5 MB.')
+      if (mounted.current) setError(failure.message || 'Solo se permiten fotografías JPG, PNG o WebP de hasta 5 MB.')
+    } finally {
+      input.value = ''
+      if (mounted.current) setProcessingCapture(false)
     }
   }
 
@@ -214,9 +322,17 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
 
   if (!canUpload && !product.foto) return null
 
-  const busy = disabled || uploading || startingCamera
+  const busy = disabled || uploading || startingCamera || processingCapture
+  const triggerLabel = processingCapture
+    ? 'Procesando foto…'
+    : startingCamera
+      ? 'Abriendo cámara…'
+      : product.foto
+        ? 'Cambiar fotografía'
+        : 'Tomar fotografía'
 
   return <div className="inventory-product-photo mt-4 grid gap-3">
+    {canUpload && <input id={inputId} ref={inputRef} type="file" accept="image/*" capture="environment" aria-label={`Tomar fotografía de ${product.descripcion}`} className="inventory-camera-input" disabled={busy} onChange={handleNativeCapture} />}
     {!cameraOpen && <InventoryPhotoPreview foto={captured ? null : product.foto} description={product.descripcion} file={captured?.file} />}
     {cameraOpen && <div className="inventory-camera-viewfinder">
       <video ref={videoRef} autoPlay playsInline muted aria-label={`Cámara para ${product.descripcion}`} />
@@ -229,13 +345,16 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
       <p role="status" className="text-sm text-muted-foreground">Foto lista para subir al servidor. No se guarda en este dispositivo.</p>
       <div className="inventory-photo-actions flex flex-wrap gap-2">
         <Button type="button" className="gap-2" disabled={busy} onClick={uploadCaptured}><Upload aria-hidden="true" className="h-4 w-4" />{uploading ? 'Subiendo fotografía…' : 'Subir fotografía'}</Button>
-        <Button type="button" variant="outline" className="gap-2" disabled={busy} onClick={openCamera}><Camera aria-hidden="true" className="h-4 w-4" />Tomar otra</Button>
+        {useNativeCamera
+          ? <label htmlFor={inputId} className={cn(buttonVariants({ variant: 'outline' }), 'inventory-camera-trigger gap-2', busy && 'pointer-events-none opacity-50')} aria-disabled={busy || undefined}><Camera aria-hidden="true" className="h-4 w-4" />Tomar otra</label>
+          : <Button type="button" variant="outline" className="gap-2" disabled={busy} onClick={openLiveCamera}><Camera aria-hidden="true" className="h-4 w-4" />Tomar otra</Button>}
         <Button type="button" variant="ghost" className="gap-2" disabled={busy} onClick={cancelCapture}><X aria-hidden="true" className="h-4 w-4" />Cancelar</Button>
       </div>
     </>}
     {canUpload && !cameraOpen && !captured && <div className="inventory-photo-actions flex flex-wrap gap-2">
-      <input ref={inputRef} type="file" accept="image/*" capture="environment" aria-label={`Tomar fotografía de ${product.descripcion}`} className="sr-only" tabIndex={-1} disabled={busy} onChange={handleNativeCapture} />
-      <Button type="button" variant="outline" className="gap-2" disabled={busy} onClick={openCamera}><Camera aria-hidden="true" className="h-4 w-4" />{startingCamera ? 'Abriendo cámara…' : product.foto ? 'Cambiar fotografía' : 'Tomar fotografía'}</Button>
+      {useNativeCamera
+        ? <label htmlFor={inputId} className={cn(buttonVariants({ variant: 'outline' }), 'inventory-camera-trigger gap-2', busy && 'pointer-events-none opacity-50')} aria-disabled={busy || undefined}><Camera aria-hidden="true" className="h-4 w-4" />{triggerLabel}</label>
+        : <Button type="button" variant="outline" className="gap-2" disabled={busy} onClick={openLiveCamera}><Camera aria-hidden="true" className="h-4 w-4" />{triggerLabel}</Button>}
     </div>}
     {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
   </div>

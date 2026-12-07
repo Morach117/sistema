@@ -87,6 +87,10 @@
 .inventory-photo-preview img { display: block; width: 100%; max-height: 14rem; object-fit: contain; }
 .inventory-camera-viewfinder { display: grid; gap: .75rem; }
 .inventory-camera-viewfinder video { display: block; width: 100%; max-height: 18rem; border: 1px solid hsl(var(--border)); border-radius: .625rem; background: #000; object-fit: cover; }
+.inventory-product-photo { position: relative; }
+.inventory-camera-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.inventory-camera-trigger { min-height: 2.75rem; cursor: pointer; }
+.inventory-camera-input:focus-visible ~ .inventory-photo-actions .inventory-camera-trigger { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .inventory-photo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; margin-top: .75rem; }
 @media (max-width: 639px) {
   .inventory-dashboard-progress { grid-template-columns: 1fr; gap: 1.25rem; padding: 1.25rem; }
