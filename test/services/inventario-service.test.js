@@ -49,7 +49,7 @@ test('rejects invalid counts and versions before acquiring a connection', async 
 test('accepts a physical zero and records the prior value in the same transaction', async () => {
   const pool = database(saveResponses());
   const result = await createInventoryService({ pool }).save({ id: '4', cantidad: 0, version: 0, observacion: ' No encontrado ', user: employee });
-  assert.deepEqual(result, { id: 4, cantidad: 0, observacion: 'No encontrado', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: false, cero_completado: false });
+  assert.deepEqual(result, { id: 4, cantidad: 0, observacion: 'No encontrado', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null, cero_completado: false });
   assert.ok(pool.calls.some(([sql, values]) => sql.includes('UPDATE inventario_partidas') && values.includes(0)));
   const history = pool.calls.find(([sql]) => sql.includes('INSERT INTO inventario_movimientos'));
   assert.ok(history[1].includes(null));
@@ -176,7 +176,7 @@ test('undo only restores an unchanged count by the original author', async () =>
   const undoResponses = (change = {}) => [[movement], [item], [inventory], [assignment], [{ ...item, cantidad: '2.50', version: 1 }], [{ ...movement, ...change }], { affectedRows: 1 }, { affectedRows: 1 }];
   const pool = database(undoResponses());
   const result = await createInventoryService({ pool }).undo({ id: 8, user: employee });
-  assert.deepEqual(result, { id: 4, cantidad: null, observacion: '', version: 2, reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: false, cero_completado: false });
+  assert.deepEqual(result, { id: 4, cantidad: null, observacion: '', version: 2, reconteo_pendiente: 0, reconteo_nota: null, cero_completado: false });
   for (const change of [{ usuario_id: 9 }, { version_despues: 0 }, { deshecho: 1 }, { tipo: 'reconteo' }]) {
     const invalid = database(undoResponses(change));
     await assert.rejects(createInventoryService({ pool: invalid }).undo({ id: 8, user: employee }), (error) => [403, 409].includes(error.status));
@@ -196,11 +196,11 @@ test('returning requires a reason and preserves previously entered counts', asyn
 });
 
 test('employee products never expose expected stock and disallow differences filtering', async () => {
-  const pool = database([[{ ...assignment, inventario_nombre: 'Inventario', inventario_estado: 'abierto', empleado: 'Ana', total: 1, contados: 1 }], [{ total: 1 }], [{ id: 4, clave_sicar: 'L-1', codigo_barras: '750', descripcion: 'Lápiz', cantidad: '2.50', observacion: '', version: 1, existencia: '99.00', diferencia: '-96.50', diferencia_sistema: 1, cantidad_inicial: '0.00' }]]);
+  const pool = database([[{ ...assignment, inventario_nombre: 'Inventario', inventario_estado: 'abierto', empleado: 'Ana', total: 1, contados: 1 }], [{ total: 1 }], [{ id: 4, clave_sicar: 'L-1', codigo_barras: '750', descripcion: 'Lápiz', cantidad: '2.50', observacion: '', version: 1, existencia: '99.00', diferencia: '-96.50', cantidad_inicial: '0.00' }]]);
   const result = await createInventoryService({ pool }).products({ id: 3, user: employee });
   assert.equal(result.productos[0].cantidad, 2.5);
   assert.equal(result.productos[0].cantidad_inicial, 0);
-  assert.equal(result.productos[0].diferencia_sistema, true);
+  assert.equal('diferencia_sistema' in result.productos[0], false);
   assert.equal('existencia' in result.productos[0], false);
   assert.equal('diferencia' in result.productos[0], false);
   await assert.rejects(createInventoryService({ pool: database() }).products({ id: 3, estado: 'diferencias', user: employee }), { status: 403 });
@@ -284,7 +284,7 @@ test('single-item recount accepts a missing note, validates versions and resets 
   assert.match(defaulted.reconteo_nota, /Vuelve a contar/);
   const pool = database([[item], [inventory], [{ ...assignment, estado: 'aprobada' }], [previous], { insertId: 9 }, { affectedRows: 1 }, { affectedRows: 1 }]);
   const result = await createInventoryService({ pool }).recount({ id: 4, nota: '  Contar cajas  ', version: 2, user: admin });
-  assert.deepEqual(result, { id: 4, cantidad: null, observacion: 'Estante dos', version: 3, reconteo_pendiente: 1, reconteo_nota: 'Contar cajas', diferencia_sistema: false, cero_completado: false });
+  assert.deepEqual(result, { id: 4, cantidad: null, observacion: 'Estante dos', version: 3, reconteo_pendiente: 1, reconteo_nota: 'Contar cajas', cero_completado: false });
   const history = pool.calls.find(([sql]) => sql.includes('INSERT INTO inventario_movimientos'));
   assert.ok(history[1].includes('8.50'));
   assert.ok(history[1].includes('reconteo'));

@@ -16,7 +16,7 @@ function database(responses) {
 const locked = (inventory = { id: 2, estado: 'abierto' }, row = item, letter = assignment) => [[item], [inventory], [letter], [row]];
 
 test('a dropped-response retry replays its persisted result even after submission and closure', async () => {
-  const result = { id: 4, cantidad: 12, observacion: '', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: true, cero_completado: false };
+  const result = { id: 4, cantidad: 12, observacion: '', version: 1, movimientoId: 8, reconteo_pendiente: 0, reconteo_nota: null, cero_completado: false };
   const first = database([...locked(), [], { affectedRows: 1 }, { insertId: 8 }, { affectedRows: 1 }]);
   assert.deepEqual(await createInventoryService({ pool: first }).save({ id: 4, cantidad: 12, version: 0, operacionId: operation, user }), result);
   const operationRow = first.calls.find(([sql]) => sql.startsWith('INSERT INTO inventario_operaciones'));

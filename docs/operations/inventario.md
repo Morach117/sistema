@@ -15,7 +15,7 @@ La entrada muestra el avance de toda la jornada y los productos asignados al emp
 
 - Escribir la **Cantidad real**. Si no hay piezas, escribir **0**. Se aceptan dos decimales.
 - La cantidad se guarda automáticamente en el servidor al dejar de escribir, salir del campo o pulsar Enter. **Guardado en este dispositivo** indica que el conteo se enviará cuando vuelva la conexión. **Guardado** confirma que ya llegó al servidor.
-- Los productos confirmados pasan al final. Usar **Modificar cantidad** para corregirlos mientras estén en conteo. Una cantidad que difiere del sistema queda señalada sin mostrar la cantidad esperada al empleado.
+- Los productos confirmados pasan al final. Usar **Modificar cantidad** para corregirlos mientras estén en conteo. El conteo del empleado es completamente a ciegas: no muestra la existencia del sistema ni indica si la cantidad coincide o difiere.
 - **Agregar nota** añade una observación. **Deshacer último guardado** revierte el último cambio confirmado si nadie lo modificó después. **Descartar cambio** elimina una captura pendiente, por lo que debe usarse sólo si realmente se quiere perder esa corrección.
 - **Volver a contar** muestra los productos con reconteo y la instrucción para repetir el conteo. El nuevo conteo conserva el historial anterior.
 - **Enviar a revisión** entrega las asignaciones con todos sus productos guardados. El empleado puede consultar las cantidades enviadas y modificarlas cuando el administrador devuelva la asignación.

@@ -139,7 +139,7 @@ function createInventoryService({ pool = database } = {}) {
     await recordMovement(connection, item, { user, quantity: null, note: item.observacion, version, tipo: 'reconteo' });
     await rows(connection, `UPDATE inventario_partidas SET cantidad = NULL, version = ?, reconteo_pendiente = 1,
       reconteo_nota = ?, contado_por = NULL, contado_en = NULL, validado_por = NULL, cero_completado_por = NULL WHERE id = ?`, [version, note, item.id]);
-    return { id: Number(item.id), cantidad: null, observacion: item.observacion, version, reconteo_pendiente: 1, reconteo_nota: note, diferencia_sistema: false, cero_completado: false };
+    return { id: Number(item.id), cantidad: null, observacion: item.observacion, version, reconteo_pendiente: 1, reconteo_nota: note, cero_completado: false };
   }
 
   async function returnForRecount(connection, assignmentId, note) {
@@ -278,7 +278,6 @@ function createInventoryService({ pool = database } = {}) {
       const expected = user.rol === 'admin' ? ', p.existencia, p.cantidad - p.existencia AS diferencia' : '';
       const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad, p.observacion, p.version,
         p.reconteo_pendiente, p.reconteo_nota, p.contado_en, p.validado_por, p.cero_completado_por,
-        COALESCE(p.cantidad <> p.existencia, 0) AS diferencia_sistema,
         COALESCE((SELECT m.cantidad_nueva FROM inventario_movimientos m WHERE m.partida_id = p.id AND m.tipo = 'conteo'
           AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL ORDER BY m.id LIMIT 1), p.cantidad) AS cantidad_inicial${expected},
         f.id AS foto_id, f.mime AS foto_mime, f.bytes AS foto_bytes, f.creado_en AS foto_creado_en
@@ -291,7 +290,6 @@ function createInventoryService({ pool = database } = {}) {
           const product = { id: Number(row.id), clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
             cantidad: row.cantidad === null ? null : Number(row.cantidad), observacion: row.observacion, version: Number(row.version),
             ...numberFields(row, ['cantidad_inicial']), contado_en: row.contado_en,
-            diferencia_sistema: Boolean(Number(row.diferencia_sistema)),
             validado: validated, cero_completado: validated && Number(row.cantidad) === 0,
             reconteo_pendiente: Number(row.reconteo_pendiente || 0), reconteo_nota: row.reconteo_nota ?? null, foto: photoFields(row) };
           return user.rol === 'admin' ? { ...product, ...numberFields(row, ['existencia', 'diferencia']) } : product;
@@ -314,7 +312,8 @@ function createInventoryService({ pool = database } = {}) {
           const [previous] = await rows(connection, 'SELECT partida_id, huella, respuesta FROM inventario_operaciones WHERE usuario_id = ? AND operacion_id = ? FOR UPDATE', [user.id, operation]);
           if (previous) {
             if (Number(previous.partida_id) !== itemId || previous.huella !== hash) fail('El identificador de guardado ya se utilizó para otro cambio.', 409);
-            return JSON.parse(previous.respuesta);
+            const { diferencia_sistema: _ignored, ...stored } = JSON.parse(previous.respuesta);
+            return stored;
           }
           if (inventory.estado !== 'abierto') fail('Esta jornada de inventario está cerrada.', 409);
         }
@@ -326,7 +325,7 @@ function createInventoryService({ pool = database } = {}) {
         const movement = await recordMovement(connection, item, { user, quantity, note, version: nextVersion });
         await invalidateApproval(connection, assignment);
         const result = { id: itemId, cantidad: quantity, observacion: note, version: nextVersion, movimientoId: Number(movement.insertId),
-          reconteo_pendiente: 0, reconteo_nota: null, diferencia_sistema: quantity !== Number(item.existencia ?? 0), cero_completado: false };
+          reconteo_pendiente: 0, reconteo_nota: null, cero_completado: false };
         if (operation) await rows(connection, 'INSERT INTO inventario_operaciones (usuario_id, operacion_id, partida_id, huella, respuesta) VALUES (?, ?, ?, ?, ?)', [user.id, operation, itemId, hash, JSON.stringify(result)]);
         return result;
       });
@@ -357,7 +356,7 @@ function createInventoryService({ pool = database } = {}) {
         await rows(connection, 'UPDATE inventario_movimientos SET deshecho = 1 WHERE id = ?', [movementId]);
         await invalidateApproval(connection, assignment);
         return { id: Number(item.id), cantidad: quantity, observacion: movement.observacion_anterior, version: nextVersion, reconteo_pendiente: recount,
-          reconteo_nota: recountNote, diferencia_sistema: quantity !== null && quantity !== Number(item.existencia ?? 0), cero_completado: false };
+          reconteo_nota: recountNote, cero_completado: false };
       });
     },
 

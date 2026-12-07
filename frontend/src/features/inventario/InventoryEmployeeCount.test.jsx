@@ -49,15 +49,15 @@ it('puts all assignments in one list, marks recounts, and moves a confirmed coun
   fireEvent.change(field, { target: { value: '0' } })
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
   expect(list()).toEqual(['Zebra', 'Zacate', 'Acuarela', 'Ábaco'])
-  await act(async () => { finishSave({ data: { data: { id: 1, cantidad: 0, version: 1, diferencia_sistema: true, movimientoId: 30 } } }) })
+  await act(async () => { finishSave({ data: { data: { id: 1, cantidad: 0, version: 1, movimientoId: 30 } } }) })
 
   expect(field).toHaveFocus()
   expect(list()).toEqual(['Zebra', 'Zacate', 'Acuarela', 'Ábaco'])
   expect(screen.getByText('50%')).toBeVisible()
   act(() => field.blur())
   expect(list()).toEqual(['Zebra', 'Acuarela', 'Ábaco', 'Zacate'])
-  expect(zacate).toHaveClass('has-difference')
-  expect(within(zacate).getByText('Cantidad distinta al sistema')).toBeVisible()
+  expect(zacate).not.toHaveClass('has-difference')
+  expect(within(zacate).queryByText('Cantidad distinta al sistema')).not.toBeInTheDocument()
   expect(within(zacate).getByText('Guardado')).toBeVisible()
 
   const abaco = screen.getByRole('article', { name: 'Ábaco' })

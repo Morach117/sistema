@@ -15,7 +15,7 @@ export default function InventoryProductCard({ product, isAdmin, editable, entry
   const counted = product.cantidad !== null && product.cantidad !== undefined
   const recount = Number(product.reconteo_pendiente) === 1
   const validated = Boolean(Number(product.validado))
-  const difference = counted && Boolean(Number(product.diferencia_sistema ?? (isAdmin ? product.diferencia : 0)))
+  const difference = isAdmin && counted && Number(product.diferencia) !== 0
   const showCapture = editable && (!compact || !counted || editing || captureFocused || !!entry)
   useEffect(() => { if (editing) amountInput.current?.focus() }, [editing])
   function captureFocus(focused) {
@@ -32,7 +32,6 @@ export default function InventoryProductCard({ product, isAdmin, editable, entry
     <article aria-label={product.descripcion} className={`inventory-product workspace-panel ${entry ? 'has-capture' : ''} ${recount ? 'needs-recount' : ''} ${difference ? 'has-difference' : ''} ${compact ? 'inventory-product-compact' : ''}`}>
       <header className="inventory-product-header">{number && <span aria-hidden="true" className="inventory-product-number">{number}</span>}<div className="min-w-0"><h3 tabIndex={isAdmin ? -1 : undefined} className="break-words text-base font-semibold">{product.descripcion || 'Producto sin descripción'}</h3><p className="mt-1.5 break-all text-xs text-muted-foreground">Código {product.codigo_barras || product.clave_sicar}</p></div></header>
       {recount && <div className="inventory-recount-note"><p className="flex items-center gap-2 font-semibold"><RotateCcw aria-hidden="true" className="h-4 w-4" />Volver a contar</p><p className="mt-1 break-words text-sm">{product.reconteo_nota || 'El administrador pidió revisar esta cantidad.'}</p></div>}
-      {compact && difference && <p className="inventory-difference-label">Cantidad distinta al sistema</p>}
       {isAdmin && <dl className="inventory-quantities"><div><dt>Existencia de referencia</dt><dd>{quantity(product.existencia)}</dd></div><div><dt>Diferencia</dt><dd className={Number(product.diferencia) !== 0 && counted ? 'text-warning' : ''}>{counted ? `${Number(product.diferencia) > 0 ? '+' : ''}${quantity(product.diferencia)}` : '—'}</dd></div></dl>}
       {showCapture ? <form className="inventory-capture" onFocus={() => captureFocus(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) captureFocus(false) }} onSubmit={save}>
         <label className="inventory-quantity-label">Cantidad real<input ref={amountInput} type="text" inputMode="decimal" autoComplete="off" enterKeyHint="done" maxLength={12} placeholder={compact ? undefined : '0'} value={amount} onChange={(event) => onUpdate(product, { cantidad: event.target.value })} onBlur={() => onFlush(product.id)} onKeyDown={(event) => { if (compact && event.key === 'Enter' && !event.nativeEvent.isComposing) save(event) }} className={`${inventoryField} inventory-amount`} disabled={locked} /></label>
