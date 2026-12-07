@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import api from '@/lib/api'
 import { readSession } from '@/auth/session'
 import { activeInventoryScopes, readInventoryJournal, readInventoryPendingAssignments, writeInventoryJournal } from './inventoryCountJournal'
-import { inventoryOperationId, listInventoryPhotos, markInventoryAssignmentDenied, syncInventoryPhotos } from './inventoryOffline'
+import { inventoryOperationId, markInventoryAssignmentDenied } from './inventoryOffline'
 import { updateInventoryProductCache } from './inventoryProductCache'
 
 const running = new Map()
@@ -67,18 +67,12 @@ export async function syncInventoryJournals(userId, save) {
 export default function useInventoryBackgroundSync(userId) {
   const client = useQueryClient()
   const [pendingAssignments, setPendingAssignments] = useState({})
-  const [pendingPhotos, setPendingPhotos] = useState({})
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState(null)
   const mounted = useRef(true)
   const refresh = useCallback(() => {
     try { if (mounted.current) setPendingAssignments(readInventoryPendingAssignments(userId)) }
     catch (failure) { if (mounted.current) setError(failure) }
-    listInventoryPhotos(userId).then((jobs) => {
-      const counts = {}
-      for (const job of jobs) counts[job.assignmentId] = (counts[job.assignmentId] || 0) + 1
-      if (mounted.current) setPendingPhotos(counts)
-    }).catch(() => {})
   }, [userId])
   const sync = useCallback(async () => {
     if (navigator.onLine === false) { refresh(); return }
@@ -90,26 +84,8 @@ export default function useInventoryBackgroundSync(userId) {
         await updateInventoryProductCache(userId, assignmentId, confirmed)
         return confirmed
       })
-      let photoError = null
-      let photosSaved = 0
-      let jobs = []
-      try { jobs = await listInventoryPhotos(userId) } catch { /* Photos cannot have been queued when IndexedDB is unavailable. */ }
-      for (const assignmentId of new Set(jobs.map((job) => job.assignmentId))) {
-        if (activeInventoryScopes.has(`${userId}:${assignmentId}`)) continue
-        const photos = await syncInventoryPhotos(userId, assignmentId, async (job) => {
-          if (String(readSession()?.user.id) !== String(userId)) throw { response: { status: 401, data: { error: 'Inicia sesión en tu cuenta para sincronizar las fotografías.' } } }
-          const form = new FormData()
-          form.append('fotografia', job.file, job.file.name || 'producto.jpg')
-          form.append('operacionId', job.operacionId)
-          const confirmed = (await api.post(`/api/inventario/partidas/${job.productId}/fotografia`, form, { timeout: 30_000 })).data.data
-          await updateInventoryProductCache(userId, assignmentId, confirmed)
-          return confirmed
-        })
-        photosSaved += photos.uploaded.length
-        photoError ||= photos.error
-      }
-      if (result.saved.length || photosSaved) await client.invalidateQueries({ queryKey: ['inventario'] })
-      if (mounted.current) setError(result.errors[0]?.error || photoError || null)
+      if (result.saved.length) await client.invalidateQueries({ queryKey: ['inventario'] })
+      if (mounted.current) setError(result.errors[0]?.error || null)
     } catch (failure) { if (mounted.current) setError(failure) }
     finally { if (mounted.current) setSyncing(false); refresh() }
   }, [userId, client, refresh])
@@ -122,5 +98,5 @@ export default function useInventoryBackgroundSync(userId) {
     const timer = setInterval(sync, 15_000)
     return () => { mounted.current = false; clearInterval(timer); window.removeEventListener('online', sync); window.removeEventListener('storage', refresh); window.removeEventListener('inventario:journal', refresh) }
   }, [refresh, sync])
-  return { pendingAssignments, pendingCount: Object.values(pendingAssignments).reduce((sum, count) => sum + count, 0), pendingPhotos, pendingPhotoCount: Object.values(pendingPhotos).reduce((sum, count) => sum + count, 0), syncing, error, sync }
+  return { pendingAssignments, pendingCount: Object.values(pendingAssignments).reduce((sum, count) => sum + count, 0), syncing, error, sync }
 }

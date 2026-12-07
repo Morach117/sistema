@@ -1,15 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { inventoryOperationId, loadInventoryCache, queueInventoryPhoto, listInventoryPhotos, syncInventoryPhotos, writeInventoryCache, readInventoryCache, markInventoryAssignmentDenied, assertInventoryAssignmentAccess, clearInventoryAssignmentDenied, getInventoryAssignmentAccessGeneration } from './inventoryOffline'
+import { inventoryOperationId, loadInventoryCache, clearLegacyInventoryPhotos, markInventoryAssignmentDenied, assertInventoryAssignmentAccess, clearInventoryAssignmentDenied, getInventoryAssignmentAccessGeneration } from './inventoryOffline'
 
 // Exercise the async IndexedDB contract without replacing the application storage functions.
-function memoryIndexedDB() {
-  const stores = new Map()
+function memoryIndexedDB(initialStores = {}) {
+  const stores = new Map(Object.entries(initialStores).map(([name, rows]) => [name, new Map(rows)]))
   const copy = (value) => {
     if (value instanceof Blob || value === null || typeof value !== 'object') return value
     if (Array.isArray(value)) return value.map(copy)
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, copy(entry)]))
   }
-  return { open() {
+  return { stores, open() {
     const request = {}
     queueMicrotask(() => {
       request.result = {
@@ -23,7 +23,7 @@ function memoryIndexedDB() {
               queueMicrotask(() => { try { result.result = fn(); result.onsuccess?.(); queueMicrotask(() => transaction.oncomplete?.()) } catch (error) { result.error = error; result.onerror?.(); transaction.error = error; transaction.onerror?.() } })
               return result
             }
-            return { get: (key) => operation(() => copy(map.get(key))), getAll: () => operation(() => [...map.values()].map(copy)), put: (row) => operation(() => map.set(row.key || row.id, copy(row))), delete: (key) => operation(() => map.delete(key)) }
+            return { get: (key) => operation(() => copy(map.get(key))), getAll: () => operation(() => [...map.values()].map(copy)), put: (row) => operation(() => map.set(row.key || row.id, copy(row))), delete: (key) => operation(() => map.delete(key)), clear: () => operation(() => map.clear()) }
           } }
           return transaction
         },
@@ -57,41 +57,12 @@ it('keeps online data available while making cache write failure explicit', asyn
   expect(onStorageError).toHaveBeenCalledOnce()
 })
 
-it('keeps offline photos across reload, isolates employees and retries with a stable operation id', async () => {
-  vi.stubGlobal('indexedDB', memoryIndexedDB())
-  const file = new Blob(['photo'], { type: 'image/jpeg' })
-  const job = await queueInventoryPhoto(7, 2, { id: 3, descripcion: 'Cuaderno' }, file)
-  expect((await listInventoryPhotos(7, 2))[0].operacionId).toBe(job.operacionId)
-  expect(await listInventoryPhotos(8, 2)).toEqual([])
-  const failed = await syncInventoryPhotos(7, 2, async () => { throw new Error('Network Error') })
-  expect(failed.pending).toHaveLength(1)
-  const upload = vi.fn(async (entry) => ({ foto: { id: entry.productId } }))
-  const complete = await syncInventoryPhotos(7, 2, upload)
-  expect(complete.uploaded[0].result).toEqual({ foto: { id: 3 } })
-  expect(upload.mock.calls[0][0].operacionId).toBe(job.operacionId)
-  expect(await listInventoryPhotos(7, 2)).toEqual([])
-})
-
-it('retains cached photo blobs separately from response metadata', async () => {
-  vi.stubGlobal('indexedDB', memoryIndexedDB())
-  const photo = new Blob(['bytes'], { type: 'image/png' })
-  await writeInventoryCache(7, 'foto:6', photo)
-  expect((await readInventoryCache(7, 'foto:6')).type).toBe('image/png')
-  expect(await readInventoryCache(8, 'foto:6')).toBeNull()
-})
-
-it('lists every pending letter for background photo synchronization and retains jobs until durable confirmation', async () => {
-  vi.stubGlobal('indexedDB', memoryIndexedDB())
-  const file = new Blob(['photo'], { type: 'image/jpeg' })
-  await queueInventoryPhoto(7, 2, { id: 3 }, file)
-  await queueInventoryPhoto(7, 5, { id: 9 }, file)
-  await queueInventoryPhoto(8, 2, { id: 3 }, file)
-  expect((await listInventoryPhotos(7)).map((job) => job.assignmentId)).toEqual(['2', '5'])
-  const operationId = (await listInventoryPhotos(7, 2))[0].operacionId
-  const result = await syncInventoryPhotos(7, 2, async () => { throw new DOMException('Unable to save confirmation', 'QuotaExceededError') })
-  expect(result.pending).toHaveLength(1)
-  expect(result.pending[0].operacionId).toBe(operationId)
-  expect(result.error.name).toBe('QuotaExceededError')
+it('clears legacy local photo blobs from IndexedDB so images stay only on the server', async () => {
+  const db = memoryIndexedDB({ photos: [['legacy-1', { id: 'legacy-1', file: new Blob(['photo'], { type: 'image/jpeg' }) }]] })
+  vi.stubGlobal('indexedDB', db)
+  expect(db.stores.get('photos').size).toBe(1)
+  await clearLegacyInventoryPhotos()
+  expect(db.stores.get('photos').size).toBe(0)
 })
 
 it('blocks revoked assignment cache after reload until a successful authorized online load clears the denial', async () => {

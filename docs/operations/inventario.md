@@ -22,7 +22,7 @@ La entrada muestra el avance de toda la jornada y los productos asignados al emp
 
 ### Respaldo y conexión
 
-Las cantidades pendientes se conservan en un diario de `localStorage`, separado por usuario y asignación. Las listas ya consultadas y las fotografías pendientes se guardan en IndexedDB. Recargar la página conserva esos pendientes. No borrar los datos del navegador ni utilizar un modo privado si se requiere este respaldo. Los datos de un dispositivo no aparecen automáticamente en otro hasta sincronizarlos.
+Las cantidades pendientes se conservan en un diario de `localStorage`, separado por usuario y asignación. Las listas ya consultadas se guardan en IndexedDB. Recargar la página conserva esos pendientes. No borrar los datos del navegador ni utilizar un modo privado si se requiere este respaldo. Los datos de un dispositivo no aparecen automáticamente en otro hasta sincronizarlos.
 
 Cada envío lleva un `operacionId` estable. Si el servidor guardó el cambio pero se perdió la respuesta, repetir el envío devuelve la confirmación original y no vuelve a contar. La versión impide que una captura antigua sobrescriba una corrección o un reconteo. Los conflictos, permisos revocados o sesión vencida se muestran y conservan el pendiente; requieren actualizar, resolver el conflicto o iniciar sesión con la cuenta correspondiente. No se reemplaza automáticamente una cantidad que alguien más corrigió.
 
@@ -32,9 +32,9 @@ La versión compilada prepara los archivos de la aplicación mediante `inventory
 
 ## Fotografías de productos
 
-El botón de fotografía aparece a las cuentas autorizadas. Permite elegir una imagen o utilizar la cámara cuando el dispositivo la ofrece. Se admiten **JPG, PNG y WebP, hasta 5 MiB**. El servidor comprueba el tipo y la firma del archivo; no acepta SVG ni archivos que sólo cambien de extensión.
+El botón **Tomar fotografía** aparece a las cuentas autorizadas y abre la cámara directamente (mediante `getUserMedia` en contexto seguro o captura nativa `capture="environment"` en HTTP de red local), sin abrir la galería del dispositivo. Se admiten **JPG, PNG y WebP, hasta 5 MiB**. El servidor comprueba el tipo y la firma del archivo; no acepta SVG ni archivos que sólo cambien de extensión.
 
-La imagen seleccionada queda en IndexedDB antes de enviarse. Al recuperar conexión se reintenta sin duplicar el archivo si la respuesta anterior se perdió. Revocar el permiso tiene efecto en el servidor en el siguiente intento, sin esperar a renovar la sesión.
+La foto tomada se mantiene únicamente en memoria temporal para vista previa y se sube directamente al servidor al pulsar **Subir fotografía**, sin guardar copias en la galería ni en IndexedDB/almacenamiento local del dispositivo. Si el dispositivo ya tenía fotografías pendientes en IndexedDB de versiones anteriores, se limpian automáticamente al abrir el módulo. Revocar el permiso tiene efecto en el servidor en el siguiente intento, sin esperar a renovar la sesión.
 
 Las imágenes se relacionan por **clave SICAR**, por lo que se conservan entre jornadas. La galería administrativa muestra la más reciente de cada producto, permite buscar y descargar cada imagen. Se conserva el historial de cargas. Las imágenes se guardan como binarios en MySQL; los archivos de más de 512 KiB se dividen en partes de hasta 256 KiB para funcionar con el límite habitual de paquetes de XAMPP sin cambiar su configuración. Se reconstruyen y comprueban antes de descargarse, conservando el original. Los respaldos completos incluyen `inventario_fotografias` e `inventario_fotografia_partes`. No se publican rutas públicas de archivos. Cada lectura requiere una sesión autorizada; el empleado sólo consulta fotografías de productos que tiene asignados.
 

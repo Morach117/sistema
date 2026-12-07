@@ -14,7 +14,7 @@ import InventoryZeroProducts from '@/features/inventario/InventoryZeroProducts'
 import InventoryPhotos from '@/features/inventario/InventoryPhotos'
 import InventoryDownloads from '@/features/inventario/InventoryDownloads'
 import InventoryActionDialog from '@/features/inventario/InventoryActionDialog'
-import { loadInventoryCache } from '@/features/inventario/inventoryOffline'
+import { clearLegacyInventoryPhotos, loadInventoryCache } from '@/features/inventario/inventoryOffline'
 import { prepareInventoryOffline } from '@/features/inventario/prepareInventoryOffline'
 import useInventoryBackgroundSync from '@/features/inventario/useInventoryBackgroundSync'
 import { clearLegacyInventoryDrafts } from '@/features/inventario/useInventoryAutosave'
@@ -50,7 +50,7 @@ function InventoryWorkspace({ user, zeroPage }) {
   const [downloadError, setDownloadError] = useState(null)
   const [cacheError, setCacheError] = useState('')
   const backgroundSync = useInventoryBackgroundSync(user.id)
-  useEffect(() => { clearLegacyInventoryDrafts(); prepareInventoryOffline() }, [])
+  useEffect(() => { clearLegacyInventoryDrafts(); clearLegacyInventoryPhotos(); prepareInventoryOffline() }, [])
   const inventories = useQuery({
     queryKey: ['inventario', 'jornadas', user.id],
     queryFn: ({ signal }) => loadInventoryCache(user.id, 'jornadas', async () => (await api.get('/api/inventario', { signal })).data.data, setCacheError),
@@ -66,7 +66,6 @@ function InventoryWorkspace({ user, zeroPage }) {
   const closed = summary.data?.inventario.estado === 'cerrado'
   const openAssignments = new Set((isAdmin ? [assignmentId] : (summary.data?.letras || []).map((letter) => letter.asignacion_id)).filter(Boolean).map(String))
   const inactiveCounts = Object.entries(backgroundSync.pendingAssignments).reduce((total, [id, count]) => total + (openAssignments.has(id) ? 0 : count), 0)
-  const inactivePhotos = Object.entries(backgroundSync.pendingPhotos).reduce((total, [id, count]) => total + (openAssignments.has(id) ? 0 : count), 0)
   function navigate(nextView) {
     setAssignmentId(null)
     if (nextView === zeroView) {
@@ -111,7 +110,7 @@ function InventoryWorkspace({ user, zeroPage }) {
       </header>
       {cacheError && <p role="status" className="inventory-note text-sm">No se pudo preparar la copia local. Mantén esta página abierta y revisa que tus conteos indiquen Guardado antes de salir.</p>}
       {summary.data?._offline && !openAssignments.size && !zeroPage && <p role="status" className="inventory-note text-sm">Sin conexión. Estás viendo la última copia guardada en este dispositivo. Los avances se actualizarán al conectar.</p>}
-      {!assignmentId && !zeroPage && (inactiveCounts > 0 || inactivePhotos > 0) && <div role="status" className="inventory-sync-banner is-offline"><div><p className="font-semibold">{inactiveCounts} conteos y {inactivePhotos} fotografías guardados aquí</p><p className="mt-1 text-xs text-muted-foreground">Se enviarán al recuperar la conexión. Usa esta misma cuenta y dispositivo hasta terminar.</p>{backgroundSync.error && <p className="mt-1 text-xs">{inventoryError(backgroundSync.error)}</p>}</div><Button type="button" variant="outline" disabled={backgroundSync.syncing} onClick={backgroundSync.sync}>{backgroundSync.syncing ? 'Enviando…' : 'Sincronizar pendientes'}</Button></div>}
+      {!assignmentId && !zeroPage && inactiveCounts > 0 && <div role="status" className="inventory-sync-banner is-offline"><div><p className="font-semibold">{inactiveCounts} conteos guardados aquí</p><p className="mt-1 text-xs text-muted-foreground">Se enviarán al recuperar la conexión. Usa esta misma cuenta y dispositivo hasta terminar.</p>{backgroundSync.error && <p className="mt-1 text-xs">{inventoryError(backgroundSync.error)}</p>}</div><Button type="button" variant="outline" disabled={backgroundSync.syncing} onClick={backgroundSync.sync}>{backgroundSync.syncing ? 'Enviando…' : 'Sincronizar pendientes'}</Button></div>}
       {inventories.isLoading && <p role="status" className="inventory-empty text-sm text-muted-foreground">Cargando jornadas de inventario…</p>}
       {inventories.error && <div role="alert" className="inventory-empty text-sm text-destructive"><p>{inventoryError(inventories.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => inventories.refetch()}>Reintentar jornadas</Button></div>}
       {!inventories.isLoading && !inventories.error && !sessions.length && <div className="inventory-empty"><ClipboardCheck aria-hidden="true" className="mx-auto mb-3 h-8 w-8 text-muted-foreground" /><h2 className="font-semibold">{isAdmin ? 'Prepara tu primer inventario' : 'Aún no tienes productos asignados'}</h2><p className="mt-2 text-sm text-muted-foreground">{isAdmin ? 'Crea una jornada para distribuir los productos del catálogo entre los empleados.' : 'Tus productos aparecerán aquí cuando el administrador te los asigne.'}</p>{isAdmin && <Button type="button" onClick={create} className="mt-5">Crear primera jornada</Button>}</div>}

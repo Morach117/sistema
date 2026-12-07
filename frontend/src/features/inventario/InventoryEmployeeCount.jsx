@@ -35,10 +35,10 @@ const EmployeeAssignment = memo(function EmployeeAssignment({ userId, assignment
   const current = useRef(null)
   current.current = { autosave, photos }
 
-  // Each assignment keeps its original durable journal and its upload queue. The list can place its products alongside other assignments.
+  // Each assignment keeps its original durable count journal while photos upload directly to the server.
   useEffect(() => { onState(assignmentId, current.current) }, [assignmentId, onState,
     autosave.entries, autosave.blocking, autosave.offline, autosave.navigationBlocked, autosave.storageError,
-    photos.jobs, photos.error, photos.syncing, photos.storing])
+    photos.uploading])
   useEffect(() => () => onState(assignmentId, null), [assignmentId, onState])
   return null
 })
@@ -110,13 +110,12 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
   const accessible = active.filter(({ query }) => !denied(query.error))
   const total = accessible.reduce((sum, { letter, query }) => sum + Number(query.data?.asignacion.total ?? letter.total), 0)
   const counted = accessible.reduce((sum, { letter, query }) => sum + Number(query.data?.asignacion.contados ?? letter.contados), 0)
-  const pending = active.reduce((sum, { controls }) => sum + (controls?.autosave.pendingCount || 0) + (controls?.photos.jobs.length || 0), 0)
-  const busy = undoing || active.some(({ controls }) => controls?.autosave.blocking || controls?.photos.storing)
+  const pending = active.reduce((sum, { controls }) => sum + (controls?.autosave.pendingCount || 0), 0)
+  const busy = undoing || active.some(({ controls }) => controls?.autosave.blocking || controls?.photos.uploading)
   const offline = Boolean(summary._offline) || active.some(({ query, controls }) => query.data?._offline || controls?.autosave.offline)
   const loading = queries.some((query) => query.isLoading)
   const fetching = queries.some((query) => query.isFetching)
   const errors = queries.filter((query) => query.error)
-  const photoError = active.find(({ controls }) => controls?.photos.error)?.controls.photos.error
   const storageError = active.some(({ controls }) => controls?.autosave.storageError)
   const submission = accessible.filter(({ query }) => query.data?.asignacion.estado !== 'pendiente' && query.data?.asignacion.estado).length
   const readyToSend = accessible.filter(({ query }) => !closed && query.data?.asignacion.estado === 'pendiente' &&
@@ -154,7 +153,6 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
   function sync() {
     for (const { controls } of active) {
       controls?.autosave.syncAll()
-      controls?.photos.sync()
     }
   }
   async function undo() {
@@ -176,14 +174,13 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
   function productCard({ product, query, controls: state }) {
     const editable = !closed && query.data.asignacion.estado === 'pendiente' && !!state
     const { autosave, photos } = state || {}
-    const job = photos?.jobs.find((entry) => Number(entry.productId) === Number(product.id))
     const canUpload = editable && !!query.data.puede_subir_fotos
     return <InventoryProductCard key={product.id} product={product} editable={editable} compact
       entry={autosave?.entries[product.id]} locked={busy && !autosave?.entries[product.id]}
       onUpdate={autosave?.update} onFlush={autosave?.flush} onDiscard={autosave?.discard} onRebase={autosave?.rebase}
       onFocusChange={(id) => setFocused((previous) => id == null ? (previous?.id === product.id ? null : previous) : previous?.id === id ? previous : { id, bucket: bucket(product), time: countedTime(product) })}
       onSubmit={() => (nextCountHeading.current || progressHeading.current)?.focus({ preventScroll: true })}
-      photo={(canUpload || product.foto || job) && <InventoryProductPhoto product={product} canUpload={canUpload} job={job} onQueue={photos?.queue} onRetry={photos?.sync} onRemove={photos?.remove} disabled={photos?.syncing} />} />
+      photo={(canUpload || product.foto) && <InventoryProductPhoto product={product} canUpload={canUpload} onUpload={photos?.upload} disabled={photos?.uploading} />} />
   }
   const percent = total ? Math.min(counted < total ? 99 : 100, Math.round(counted / total * 100)) : 0
   const sections = [
@@ -214,7 +211,6 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
       </div>}
       {cacheError && <p role="status" className="text-sm text-muted-foreground">No se pudo preparar una copia de la lista en este dispositivo.</p>}
       {storageError && <p role="alert" className="inventory-note text-sm">Mantén esta página abierta hasta que tus cantidades se guarden en el servidor.</p>}
-      {photoError && <p role="alert" className="inventory-note text-sm">Fotografías. {inventoryError(photoError)}</p>}
       {active.some(({ controls }) => controls?.autosave.navigationBlocked) && <p role="status" className="inventory-note text-sm">Antes de salir, espera a que se guarde o descarta el cambio pendiente.</p>}
       {submission > 0 && <p role="status" className="text-sm text-muted-foreground">Conteo enviado a revisión. Puedes consultar las cantidades guardadas.</p>}
       {readyToSend.length > 0 && <Button type="button" className="inventory-send-count gap-2" disabled={busy || pending > 0 || offline} onClick={submit}><Send aria-hidden="true" className="h-4 w-4" />Enviar a revisión</Button>}

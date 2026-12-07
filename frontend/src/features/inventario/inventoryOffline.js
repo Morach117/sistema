@@ -17,7 +17,6 @@ function openDatabase() {
     request.onupgradeneeded = () => {
       const database = request.result
       if (!database.objectStoreNames.contains('cache')) database.createObjectStore('cache', { keyPath: 'key' })
-      if (!database.objectStoreNames.contains('photos')) database.createObjectStore('photos', { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -115,38 +114,16 @@ export async function loadInventoryCache(userId, key, loader, onStorageError) {
   return data
 }
 
-export async function queueInventoryPhoto(userId, assignmentId, product, file) {
-  const id = inventoryOperationId()
-  const job = { id, userId: String(userId), assignmentId: String(assignmentId), productId: product.id, productName: product.descripcion, file, operacionId: id, createdAt: Date.now() }
-  await stored('photos', 'readwrite', (store) => store.put(job))
-  window.dispatchEvent(new CustomEvent('inventario:journal'))
-  return job
-}
-export async function listInventoryPhotos(userId, assignmentId) {
-  const jobs = await stored('photos', 'readonly', (store) => store.getAll())
-  return jobs.filter((job) => job.userId === String(userId) && (assignmentId === undefined || job.assignmentId === String(assignmentId))).sort((a, b) => a.createdAt - b.createdAt)
-}
-export async function deleteInventoryPhoto(id) {
-  await stored('photos', 'readwrite', (store) => store.delete(id))
-  window.dispatchEvent(new CustomEvent('inventario:journal'))
-}
-
-const activeUploads = new Map()
-export async function syncInventoryPhotos(userId, assignmentId, upload) {
-  const key = scope(userId, assignmentId)
-  if (activeUploads.has(key)) return activeUploads.get(key)
-  const task = (async () => {
-    const uploaded = []
-    let error = null
-    for (const job of await listInventoryPhotos(userId, assignmentId)) {
-      try {
-        const result = await upload(job)
-        await deleteInventoryPhoto(job.id)
-        uploaded.push({ job, result })
-      } catch (failure) { error = failure; break }
-    }
-    return { uploaded, pending: await listInventoryPhotos(userId, assignmentId), error }
-  })()
-  activeUploads.set(key, task)
-  try { return await task } finally { activeUploads.delete(key) }
+export async function clearLegacyInventoryPhotos() {
+  if (!globalThis.indexedDB) return
+  try {
+    const database = await openDatabase()
+    if (!database.objectStoreNames.contains('photos')) { database.close(); return }
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction('photos', 'readwrite')
+      transaction.oncomplete = () => { database.close(); resolve() }
+      transaction.onerror = transaction.onabort = () => { database.close(); reject(transaction.error) }
+      transaction.objectStore('photos').clear()
+    })
+  } catch { /* Ignore cleanup failures when IndexedDB is unavailable or locked. */ }
 }
