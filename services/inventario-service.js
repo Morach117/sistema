@@ -290,9 +290,10 @@ function createInventoryService({ pool = database } = {}) {
           const product = { id: Number(row.id), clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
             cantidad: row.cantidad === null ? null : Number(row.cantidad), observacion: row.observacion, version: Number(row.version),
             ...numberFields(row, ['cantidad_inicial']), contado_en: row.contado_en,
-            validado: validated, cero_completado: validated && Number(row.cantidad) === 0,
             reconteo_pendiente: Number(row.reconteo_pendiente || 0), reconteo_nota: row.reconteo_nota ?? null, foto: photoFields(row) };
-          return user.rol === 'admin' ? { ...product, ...numberFields(row, ['existencia', 'diferencia']) } : product;
+          return user.rol === 'admin'
+            ? { ...product, validado: validated, cero_completado: validated && Number(row.cantidad) === 0, ...numberFields(row, ['existencia', 'diferencia']) }
+            : product;
         }),
       };
     },

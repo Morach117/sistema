@@ -203,6 +203,8 @@ test('employee products never expose expected stock and disallow differences fil
   assert.equal('diferencia_sistema' in result.productos[0], false);
   assert.equal('existencia' in result.productos[0], false);
   assert.equal('diferencia' in result.productos[0], false);
+  assert.equal('validado' in result.productos[0], false);
+  assert.equal('cero_completado' in result.productos[0], false);
   await assert.rejects(createInventoryService({ pool: database() }).products({ id: 3, estado: 'diferencias', user: employee }), { status: 403 });
 });
 
