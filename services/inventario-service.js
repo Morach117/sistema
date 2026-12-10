@@ -321,12 +321,14 @@ function createInventoryService({ pool = database } = {}) {
         assertEditable(assignment, user);
         if (Number(item.version) !== version) fail('Este producto cambió desde otra pantalla. Actualiza antes de volver a guardar.', 409);
         const nextVersion = version + 1;
+        const validatedBy = user.rol === 'admin' ? user.id : null;
         await rows(connection, `UPDATE inventario_partidas SET cantidad = ?, observacion = ?, version = ?, contado_por = ?,
-          contado_en = CURRENT_TIMESTAMP(3), reconteo_pendiente = 0, reconteo_nota = NULL, validado_por = NULL, cero_completado_por = NULL WHERE id = ?`, [quantity, note, nextVersion, user.id, itemId]);
+          contado_en = CURRENT_TIMESTAMP(3), reconteo_pendiente = 0, reconteo_nota = NULL, validado_por = ?, cero_completado_por = NULL WHERE id = ?`, [quantity, note, nextVersion, user.id, validatedBy, itemId]);
         const movement = await recordMovement(connection, item, { user, quantity, note, version: nextVersion });
         await invalidateApproval(connection, assignment);
         const result = { id: itemId, cantidad: quantity, observacion: note, version: nextVersion, movimientoId: Number(movement.insertId),
-          reconteo_pendiente: 0, reconteo_nota: null, cero_completado: false };
+          reconteo_pendiente: 0, reconteo_nota: null, cero_completado: user.rol === 'admin' && quantity === 0,
+          ...(user.rol === 'admin' ? { validado: true } : {}) };
         if (operation) await rows(connection, 'INSERT INTO inventario_operaciones (usuario_id, operacion_id, partida_id, huella, respuesta) VALUES (?, ?, ?, ?, ?)', [user.id, operation, itemId, hash, JSON.stringify(result)]);
         return result;
       });

@@ -175,6 +175,34 @@ it('lets the administrator modify a counted quantity directly in review while pr
   ])
 })
 
+it('moves validated products to the end of the employee list so the next pending product stays at the top', async () => {
+  const validatedIds = new Set()
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method }) => {
+    if (method === 'post' && url.endsWith('/validar')) {
+      validatedIds.add(Number(url.split('/').at(-2)))
+      return { id: 3, version: 1, validado: true }
+    }
+    return {
+      usuarios: [{
+        id: 10, nombre: 'María', total: 3,
+        productos: [
+          { id: 3, descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 8, version: 1, validado: validatedIds.has(3) },
+          { id: 4, descripcion: 'Borrador', cantidad: 5, cantidad_actual: 5, contado_por: 10, cantidad_inicial: 5, existencia: 5, diferencia: 0, asignacion_id: 8, version: 1, validado: true },
+          { id: 5, descripcion: 'Cuaderno', cantidad: 8, cantidad_actual: 8, contado_por: 10, cantidad_inicial: 8, existencia: 8, diferencia: 0, asignacion_id: 8, version: 1, validado: validatedIds.has(5) },
+        ],
+      }],
+    }
+  })
+
+  await screen.findByText('Abatelengua')
+  const order = () => screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)
+  expect(order()).toEqual(['Abatelengua', 'Cuaderno', 'Borrador'])
+
+  fireEvent.click(screen.getByRole('button', { name: 'Validar conteo de Abatelengua' }))
+  await screen.findByRole('button', { name: 'Validar conteo de Cuaderno' })
+  await vi.waitFor(() => expect(order()).toEqual(['Cuaderno', 'Abatelengua', 'Borrador']))
+})
+
 it('hides quantity modification when the inventory is closed', async () => {
   setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'cerrado' } }} />, () => ({
     usuarios: [{

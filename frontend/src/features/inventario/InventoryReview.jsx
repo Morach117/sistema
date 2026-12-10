@@ -10,6 +10,15 @@ import '@/styles/inventory-review.css'
 
 const VISIBLE_PRODUCTS = 30
 
+function reviewProductPriority(product, personId) {
+  const recount = Boolean(product.reconteo_pendiente)
+  const current = product.cantidad_actual != null && product.contado_por === personId
+  const validated = current && (product.validado || product.cero_completado)
+  if (current && !recount && !validated) return 0
+  if (recount) return 1
+  return 2
+}
+
 function ReviewProduct({ product, personId, closed, onAction }) {
   const heading = useRef(null)
   const editInput = useRef(null)
@@ -42,7 +51,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
       setEditing(false)
       setEditError(null)
       client.invalidateQueries({ queryKey: ['inventario'] })
-      heading.current?.focus()
+      heading.current?.focus({ preventScroll: true })
     },
     onError: (error) => {
       setEditError(inventoryError(error))
@@ -109,7 +118,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
     const focused = document.activeElement === trigger
     validation.mutate({ id: product.id, version: product.version }, {
       onSuccess: () => {
-        if (focused && [trigger, document.body].includes(document.activeElement)) heading.current?.focus()
+        if (focused && [trigger, document.body].includes(document.activeElement)) heading.current?.focus({ preventScroll: true })
       },
       onSettled: () => { validating.current = false },
     })
@@ -172,6 +181,10 @@ function ReviewProduct({ product, personId, closed, onAction }) {
 function ReviewEmployee({ person, products, first, closed, onAction }) {
   const [open, setOpen] = useState(first)
   const [visible, setVisible] = useState(VISIBLE_PRODUCTS)
+  const ordered = products
+    .map((product, index) => ({ product, index, priority: reviewProductPriority(product, person.id) }))
+    .sort((left, right) => left.priority - right.priority || left.index - right.index)
+    .map(({ product }) => product)
   return (
     <details className="inventory-review-employee" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
@@ -181,9 +194,9 @@ function ReviewEmployee({ person, products, first, closed, onAction }) {
       </summary>
       {open && <div className="inventory-review-employee-body">
         <ul className="inventory-review-products">
-          {products.slice(0, visible).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+          {ordered.slice(0, visible).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
         </ul>
-        {visible < products.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({products.length - visible})</Button>}
+        {visible < ordered.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({ordered.length - visible})</Button>}
       </div>}
     </details>
   )

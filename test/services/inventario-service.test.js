@@ -266,6 +266,10 @@ test('admin corrects submitted and approved quantities without reopening closed 
     const result = await createInventoryService({ pool }).save({ id: 4, cantidad: 3.5, version: 0, user: admin });
     assert.equal(result.cantidad, 3.5);
     assert.equal(result.reconteo_pendiente, 0);
+    assert.equal(result.validado, true);
+    const itemUpdate = pool.calls.find(([sql]) => sql.includes('UPDATE inventario_partidas'));
+    assert.ok(itemUpdate[0].includes('validado_por = ?'));
+    assert.equal(itemUpdate[1][4], admin.id);
     const invalidation = pool.calls.find(([sql]) => sql.includes('UPDATE inventario_asignaciones'));
     assert.equal(Boolean(invalidation), state === 'aprobada');
     if (invalidation) {
