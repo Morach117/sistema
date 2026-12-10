@@ -128,3 +128,60 @@ it('requires confirming removal of an eligible product and explains why other ro
   expect(screen.queryByRole('button', { name: 'Eliminar Lápiz' })).toBeNull()
   expect(deleted).toEqual(['/api/inventario/2/productos-en-cero/7'])
 })
+
+it('lets the administrator modify a counted quantity directly in review while preserving notes and handling conflicts', async () => {
+  const puts = []
+  let cantidad = 3
+  let version = 3
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method, data }) => {
+    if (method === 'put') {
+      const payload = JSON.parse(data)
+      puts.push({ url, payload })
+      if (version === 3) {
+        version = 4
+        throw { response: { status: 409, data: { error: 'Este producto cambió desde otra pantalla.' } } }
+      }
+      cantidad = Number(payload.cantidad)
+      version += 1
+      return { id: 3, cantidad, observacion: payload.observacion, version }
+    }
+    return {
+      usuarios: [{
+        id: 10, nombre: 'María', total: 1,
+        productos: [{ id: 3, descripcion: 'Cuaderno', cantidad: 3, cantidad_actual: cantidad, contado_por: 10, cantidad_inicial: 3, existencia: 7, diferencia: cantidad - 7, observacion: 'Caja abierta', asignacion_id: 8, version }],
+      }],
+    }
+  })
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Modificar cantidad de Cuaderno' }))
+  const input = screen.getByLabelText(/Nueva cantidad/)
+  expect(input).toHaveValue('3')
+
+  fireEvent.change(input, { target: { value: '-2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('máximo dos decimales')
+  expect(puts).toHaveLength(0)
+
+  fireEvent.change(input, { target: { value: '5.5' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Este producto cambió desde otra pantalla.')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+  expect(await screen.findByText('5.5')).toBeVisible()
+  expect(screen.queryByLabelText(/Nueva cantidad/)).toBeNull()
+  expect(puts).toEqual([
+    { url: '/api/inventario/partidas/3', payload: { cantidad: '5.5', observacion: 'Caja abierta', version: 3 } },
+    { url: '/api/inventario/partidas/3', payload: { cantidad: '5.5', observacion: 'Caja abierta', version: 4 } },
+  ])
+})
+
+it('hides quantity modification when the inventory is closed', async () => {
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'cerrado' } }} />, () => ({
+    usuarios: [{
+      id: 10, nombre: 'María', total: 1,
+      productos: [{ id: 3, descripcion: 'Cuaderno', cantidad: 3, cantidad_actual: 3, contado_por: 10, cantidad_inicial: 3, existencia: 7, diferencia: -4, asignacion_id: 8, version: 3 }],
+    }],
+  }))
+  expect(await screen.findByText('Cuaderno')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Modificar cantidad de Cuaderno' })).toBeNull()
+})

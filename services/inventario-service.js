@@ -400,7 +400,7 @@ function createInventoryService({ pool = database } = {}) {
       const [inventory] = await rows(pool, 'SELECT id FROM inventarios WHERE id = ?', [inventoryId]);
       if (!inventory) fail('La jornada de inventario no existe.', 404);
       const movements = await rows(pool, `SELECT p.id, p.letra, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
-        p.cantidad, p.version, p.reconteo_pendiente, p.reconteo_nota, p.validado_por, p.cero_completado_por,
+        p.cantidad, p.observacion, p.version, p.reconteo_pendiente, p.reconteo_nota, p.validado_por, p.cero_completado_por,
         a.id AS asignacion_id, a.estado AS estado_asignacion, m.usuario_id, u.nombre, u.usuario,
         m.cantidad_nueva AS cantidad_conteo, m.creado_en AS contado_en
         FROM inventario_partidas p JOIN inventario_movimientos m ON m.partida_id = p.id
@@ -430,6 +430,7 @@ function createInventoryService({ pool = database } = {}) {
             descripcion: row.descripcion, clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras,
             cantidad_actual: currentQuantity, cantidad_inicial: firstCounts.get(productId), existencia: expected,
             diferencia: currentQuantity === null ? null : currentQuantity - expected,
+            observacion: row.observacion || '',
             reconteo_pendiente: recount, reconteo_nota: row.reconteo_nota, estado_asignacion: row.estado_asignacion,
             validado: validated, cero_completado: validated && currentQuantity === 0,
             conteos: [],

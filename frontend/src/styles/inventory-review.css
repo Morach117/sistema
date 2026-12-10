@@ -237,6 +237,31 @@
   cursor: wait;
 }
 
+.inventory-review-edit-form {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .625rem .75rem;
+  padding-top: .5rem;
+  border-top: 1px solid hsl(var(--border));
+}
+
+.inventory-review-edit-field {
+  display: grid;
+  gap: .375rem;
+  flex: 1 1 11rem;
+  max-width: 14rem;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.inventory-review-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
 .inventory-review-product-note,
 .inventory-review-history {
   grid-column: 1 / -1;

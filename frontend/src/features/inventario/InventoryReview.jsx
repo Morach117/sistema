@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCheck, ChevronDown, RotateCcw, Search } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -12,18 +12,79 @@ const VISIBLE_PRODUCTS = 30
 
 function ReviewProduct({ product, personId, closed, onAction }) {
   const heading = useRef(null)
+  const editInput = useRef(null)
   const validating = useRef(false)
   const validationId = useId()
+  const client = useQueryClient()
   const validation = useInventoryValidation()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [editError, setEditError] = useState(null)
   const recount = Boolean(product.reconteo_pendiente)
   const current = product.cantidad_actual != null && product.contado_por === personId
   const difference = current && product.diferencia != null && Number(product.diferencia) !== 0
   const validated = current && (product.validado || product.cero_completado)
   const canAct = current && !recount && !closed && product.asignacion_id
   const canValidate = canAct && !validated
+  const canEdit = !closed && Boolean(product.asignacion_id) && product.version != null
   const history = product.conteos || []
   const showFirstCount = product.cantidad_inicial != null && (recount || history.length > 1 || product.cantidad_inicial !== product.cantidad_actual)
   const status = recount ? 'Por volver a contar' : difference ? 'Con diferencia' : null
+
+  const saveQuantity = useMutation({
+    mutationFn: async ({ cantidad, version }) => (await api.put(`/api/inventario/partidas/${product.id}`, {
+      cantidad,
+      observacion: product.observacion ?? '',
+      version,
+    }, { timeout: 15_000 })).data.data,
+    networkMode: 'always',
+    onSuccess: () => {
+      setEditing(false)
+      setEditError(null)
+      client.invalidateQueries({ queryKey: ['inventario'] })
+      heading.current?.focus()
+    },
+    onError: (error) => {
+      setEditError(inventoryError(error))
+      if (error.response?.status === 409) client.invalidateQueries({ queryKey: ['inventario'] })
+    },
+  })
+
+  useEffect(() => {
+    if (editing) {
+      editInput.current?.focus()
+      editInput.current?.select?.()
+    }
+  }, [editing])
+
+  useEffect(() => {
+    if (closed && editing) { setEditing(false); setEditError(null) }
+  }, [closed, editing])
+
+  function startEdit() {
+    setDraft(product.cantidad_actual == null ? '' : String(product.cantidad_actual))
+    setEditError(null)
+    setEditing(true)
+  }
+
+  function cancelEdit() {
+    if (saveQuantity.isPending) return
+    setEditing(false)
+    setEditError(null)
+    heading.current?.focus()
+  }
+
+  function submitEdit(event) {
+    event.preventDefault()
+    if (saveQuantity.isPending) return
+    const normalized = draft.trim().replace(',', '.')
+    if (!/^\d+(\.\d{1,2})?$/.test(normalized) || Number(normalized) > 99999999.99) {
+      setEditError('Ingresa una cantidad de 0 a 99999999.99, con máximo dos decimales.')
+      return
+    }
+    setEditError(null)
+    saveQuantity.mutate({ cantidad: normalized, version: product.version })
+  }
 
   function requestRecount(event) {
     const trigger = event.currentTarget
@@ -70,14 +131,32 @@ function ReviewProduct({ product, personId, closed, onAction }) {
         {showFirstCount && <div><dt>Primer conteo</dt><dd>{quantity(product.cantidad_inicial)}</dd></div>}
         {!current && product.cantidad_actual != null && <div><dt>Conteo actual</dt><dd>{quantity(product.cantidad_actual)}</dd></div>}
       </dl>
-      {(canValidate || (canAct && difference)) && <div className="inventory-review-product-actions">
-        {canValidate && <Button type="button" className="inventory-review-row-action" onClick={validate} aria-disabled={validation.isPending} aria-label={`${validation.isPending ? 'Validando conteo' : 'Validar conteo'} de ${product.descripcion}`}>
+      {!editing && (canValidate || canEdit || (canAct && difference)) && <div className="inventory-review-product-actions">
+        {canValidate && <Button type="button" className="inventory-review-row-action" onClick={validate} aria-disabled={validation.isPending} disabled={saveQuantity.isPending} aria-label={`${validation.isPending ? 'Validando conteo' : 'Validar conteo'} de ${product.descripcion}`}>
           <Check aria-hidden="true" className="h-4 w-4" />{validation.isPending ? 'Validando…' : 'Validar conteo'}
         </Button>}
-        {canAct && difference && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending} onClick={requestRecount} aria-label={`Pedir otro conteo de ${product.descripcion}`}>
+        {canEdit && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending || saveQuantity.isPending} onClick={startEdit} aria-label={`Modificar cantidad de ${product.descripcion}`}>
+          <Pencil aria-hidden="true" className="h-4 w-4" />Modificar cantidad
+        </Button>}
+        {canAct && difference && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending || saveQuantity.isPending} onClick={requestRecount} aria-label={`Pedir otro conteo de ${product.descripcion}`}>
           <RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo
         </Button>}
       </div>}
+      {editing && <form className="inventory-review-edit-form" onSubmit={submitEdit} onKeyDown={(event) => { if (event.key === 'Escape') cancelEdit() }}>
+        <label className="inventory-review-edit-field">
+          <span>Nueva cantidad <span className="sr-only">de {product.descripcion}</span></span>
+          <input ref={editInput} type="text" inputMode="decimal" autoComplete="off" maxLength={12} placeholder="0" className={inventoryField} value={draft} onChange={(event) => { setDraft(event.target.value); setEditError(null) }} disabled={saveQuantity.isPending} />
+        </label>
+        <div className="inventory-review-edit-actions">
+          <Button type="submit" className="inventory-review-row-action" disabled={saveQuantity.isPending}>
+            <Check aria-hidden="true" className="h-4 w-4" />{saveQuantity.isPending ? 'Guardando…' : 'Guardar cantidad'}
+          </Button>
+          <Button type="button" variant="outline" className="inventory-review-row-action" disabled={saveQuantity.isPending} onClick={cancelEdit}>
+            <X aria-hidden="true" className="h-4 w-4" />Cancelar
+          </Button>
+        </div>
+        {editError && <p role="alert" className="inventory-review-product-note text-destructive">{editError}</p>}
+      </form>}
       {validation.error && <p role="alert" className="inventory-review-product-note text-destructive">{inventoryError(validation.error)}</p>}
       {recount && product.reconteo_nota && <p className="inventory-review-product-note">{product.reconteo_nota}</p>}
       {history.length > 1 && (
