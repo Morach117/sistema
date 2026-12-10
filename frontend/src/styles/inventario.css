@@ -41,7 +41,25 @@
 .inventory-export-card p { font-size: .875rem; color: hsl(var(--muted-foreground)); }
 .inventory-export-number { margin-top: .75rem; font-size: 3rem; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .inventory-export-note { flex: 1; margin-top: .5rem; }
-.inventory-export-card > button { width: 100%; margin-top: .75rem; gap: .5rem; }
+.inventory-export-actions { display: grid; gap: .5rem; width: 100%; margin-top: .75rem; }
+.inventory-export-actions > button { width: 100%; gap: .5rem; }
+.inventory-export-preview { display: grid; gap: 1rem; padding: 1.25rem; }
+.inventory-export-preview-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.inventory-export-preview-header h3 { font-size: 1.125rem; font-weight: 650; }
+.inventory-export-preview-tools { display: grid; gap: .75rem; }
+.inventory-export-preview-search { position: relative; max-width: 30rem; }
+.inventory-export-preview-search > svg { position: absolute; top: .875rem; left: .75rem; pointer-events: none; color: hsl(var(--muted-foreground)); }
+.inventory-export-preview-search input { padding-left: 2.375rem; }
+.inventory-export-origin-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.inventory-export-preview-list { display: grid; gap: .625rem; }
+.inventory-export-preview-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: .875rem; border: 1px solid hsl(var(--border)); border-radius: .625rem; background: hsl(var(--background)); }
+.inventory-export-preview-name { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.inventory-export-preview-name h4 { font-size: .9375rem; font-weight: 650; }
+.inventory-export-preview-name p { margin-top: .25rem; font-size: .8125rem; color: hsl(var(--muted-foreground)); }
+.inventory-export-preview-badges { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .5rem; }
+.inventory-export-preview-quantities { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; }
+.inventory-export-preview-quantities dt { font-size: .75rem; color: hsl(var(--muted-foreground)); }
+.inventory-export-preview-quantities dd { margin-top: .125rem; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .inventory-photo-permissions { display: grid; gap: 1.25rem; padding: 1.25rem; }
 .inventory-permission-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
 .inventory-permission-list > label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border: 1px solid hsl(var(--border)); border-radius: .625rem; padding: .75rem; cursor: pointer; }

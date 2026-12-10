@@ -371,3 +371,17 @@ test('export reads approved rows from one transaction and preserves product code
   const empty = database([[inventory], []]);
   await assert.rejects(createInventoryService({ pool: empty }).exportRows({ id: 2, user: admin }), { status: 409 });
 });
+
+test('export preview returns validated and zero-completed items with breakdown without marking exported versions', async () => {
+  const validated = { id: 4, clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: '10.00', cantidad: '13.00', diferencia: '3.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: null, validado_por: 1, cero_completado_por: null };
+  const zero = { id: 5, clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Borrador', existencia: '2.00', cantidad: '0.00', diferencia: '-2.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: 1, validado_por: null, cero_completado_por: 1 };
+  const pool = database([[inventory], [validated, zero]]);
+  const preview = await createInventoryService({ pool }).previewExport({ id: 2, tipo: 'total', user: admin });
+  assert.deepEqual(preview.resumen, { total: 2, validados: 1, ceros: 1, letras_aprobadas: 0 });
+  assert.equal(preview.productos[0].origen, 'validado');
+  assert.equal(preview.productos[0].descargado, false);
+  assert.equal(preview.productos[1].origen, 'cero_completado');
+  assert.equal(preview.productos[1].descargado, true);
+  assert.equal(pool.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
+  await assert.rejects(createInventoryService({ pool: database() }).previewExport({ id: 2, tipo: 'nuevo', user: employee }), { status: 403 });
+});

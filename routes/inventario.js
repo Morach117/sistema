@@ -72,6 +72,10 @@ function createInventoryRouter({ service } = {}) {
     const { id, partidaId } = req.params;
     res.json({ success: true, data: await inventory.deleteZeroProduct({ id, partidaId, user: req.user }) });
   }));
+  router.get('/:id/exportar/previa', requireAdmin, asyncHandler(async (req, res) => {
+    const data = await inventory.previewExport({ id: req.params.id, user: req.user, ...(req.query.tipo === undefined ? {} : { tipo: req.query.tipo }) });
+    res.json({ success: true, data });
+  }));
   router.get('/:id/exportar', requireAdmin, asyncHandler(async (req, res) => {
     const data = await inventory.exportRows({ id: req.params.id, user: req.user, ...(req.query.tipo === undefined ? {} : { tipo: req.query.tipo }) });
     const buffer = require('../services/inventario-export').createInventoryWorkbook(data);

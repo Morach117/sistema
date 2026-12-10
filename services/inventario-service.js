@@ -551,6 +551,48 @@ function createInventoryService({ pool = database } = {}) {
       });
     },
 
+    async previewExport({ id, tipo = 'total', user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      if (!['nuevo', 'total'].includes(tipo)) fail('Tipo de descarga inválido.');
+      const [inventory] = await rows(pool, 'SELECT id, nombre, estado FROM inventarios WHERE id = ?', [inventoryId]);
+      if (!inventory) fail('La jornada de inventario no existe.', 404);
+      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
+        p.cantidad, p.cantidad - p.existencia AS diferencia, u.nombre AS empleado, p.observacion, p.letra,
+        p.version, p.exportado_version, p.validado_por, p.cero_completado_por
+        FROM inventario_partidas p JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+        LEFT JOIN usuarios u ON u.id = a.usuario_id
+        WHERE p.inventario_id = ? AND ${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
+        ${tipo === 'nuevo' ? 'AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)' : ''}
+        ORDER BY p.letra, p.descripcion, p.id`, [inventoryId]);
+      const items = products.map((row) => {
+        const origen = row.validado_por != null
+          ? 'validado'
+          : row.cero_completado_por != null
+            ? 'cero_completado'
+            : 'letra_aprobada';
+        const descargado = row.exportado_version !== null && Number(row.exportado_version) === Number(row.version);
+        return {
+          ...numberFields(row, ['id', 'existencia', 'cantidad', 'diferencia']),
+          clave_sicar: row.clave_sicar,
+          codigo_barras: row.codigo_barras,
+          descripcion: row.descripcion,
+          empleado: row.empleado,
+          observacion: row.observacion,
+          letra: row.letra,
+          origen,
+          descargado,
+        };
+      });
+      const resumen = {
+        total: items.length,
+        validados: items.filter((item) => item.origen === 'validado').length,
+        ceros: items.filter((item) => item.origen === 'cero_completado').length,
+        letras_aprobadas: items.filter((item) => item.origen === 'letra_aprobada').length,
+      };
+      return { inventario: { ...inventory, id: Number(inventory.id) }, tipo, resumen, productos: items };
+    },
+
     async exportRows({ id, tipo = 'total', user }) {
       authorize(user, true);
       const inventoryId = positiveId(id);

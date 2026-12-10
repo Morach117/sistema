@@ -36,6 +36,47 @@ it('explains separate new and accumulated exports and prevents empty new downloa
   expect(download).toHaveBeenCalledWith('total')
 })
 
+it('shows a searchable preview of new batch and accumulated products with validated and zero breakdown', async () => {
+  const requests = []
+  api.defaults.adapter = async (config) => {
+    requests.push({ url: config.url, params: config.params })
+    return {
+      config,
+      status: 200,
+      headers: {},
+      data: {
+        success: true,
+        data: {
+          inventario: summary.inventario,
+          tipo: config.params.tipo,
+          resumen: { total: 2, validados: 1, ceros: 1, letras_aprobadas: 0 },
+          productos: [
+            { id: 4, letra: 'B', clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: 10, cantidad: 13, diferencia: 3, empleado: 'María', origen: 'validado', descargado: false },
+            { id: 5, letra: 'B', clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Borrador', existencia: 2, cantidad: 0, diferencia: -2, empleado: 'María', origen: 'cero_completado', descargado: true },
+          ],
+        },
+      },
+    }
+  }
+  render(<InventoryDownloads summary={{ ...summary, exportacion: { nuevos: 2, total: 2 } }} onDownload={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ver productos de lote nuevo' }))
+  expect(await screen.findByText('Vista previa: Lote nuevo')).toBeVisible()
+  expect(screen.getByText(/2 productos · 1 validado · 1 en cero completados/)).toBeVisible()
+  expect(screen.getByText('Bolígrafo')).toBeVisible()
+  expect(screen.getByText('Borrador')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Validados (1)' }))
+  expect(screen.getByText('Bolígrafo')).toBeVisible()
+  expect(screen.queryByText('Borrador')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Ver productos de inventario acumulado' }))
+  expect(await screen.findByText('Vista previa: Inventario acumulado')).toBeVisible()
+  expect(screen.getByText('En lote nuevo')).toBeVisible()
+  expect(screen.getByText('Ya descargado')).toBeVisible()
+  expect(requests).toEqual([
+    { url: '/api/inventario/1/exportar/previa', params: { tipo: 'nuevo' } },
+    { url: '/api/inventario/1/exportar/previa', params: { tipo: 'total' } },
+  ])
+})
+
 it('updates individual photo permission through the server', async () => {
   const updates = []
   api.defaults.adapter = async (config) => {
