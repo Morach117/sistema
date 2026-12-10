@@ -36,6 +36,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   const canAct = current && !recount && !closed && product.asignacion_id
   const canValidate = canAct && !validated
   const canEdit = !closed && Boolean(product.asignacion_id) && product.version != null
+  const canRecount = !closed && !recount && Boolean(product.asignacion_id) && product.version != null && product.cantidad_actual != null
   const history = product.conteos || []
   const showFirstCount = product.cantidad_inicial != null && (recount || history.length > 1 || product.cantidad_inicial !== product.cantidad_actual)
   const status = recount ? 'Por volver a contar' : difference ? 'Con diferencia' : null
@@ -140,14 +141,14 @@ function ReviewProduct({ product, personId, closed, onAction }) {
         {showFirstCount && <div><dt>Primer conteo</dt><dd>{quantity(product.cantidad_inicial)}</dd></div>}
         {!current && product.cantidad_actual != null && <div><dt>Conteo actual</dt><dd>{quantity(product.cantidad_actual)}</dd></div>}
       </dl>
-      {!editing && (canValidate || canEdit || (canAct && difference)) && <div className="inventory-review-product-actions">
+      {!editing && (canValidate || canEdit || canRecount) && <div className="inventory-review-product-actions">
         {canValidate && <Button type="button" className="inventory-review-row-action" onClick={validate} aria-disabled={validation.isPending} disabled={saveQuantity.isPending} aria-label={`${validation.isPending ? 'Validando conteo' : 'Validar conteo'} de ${product.descripcion}`}>
           <Check aria-hidden="true" className="h-4 w-4" />{validation.isPending ? 'Validando…' : 'Validar conteo'}
         </Button>}
         {canEdit && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending || saveQuantity.isPending} onClick={startEdit} aria-label={`Modificar cantidad de ${product.descripcion}`}>
           <Pencil aria-hidden="true" className="h-4 w-4" />Modificar cantidad
         </Button>}
-        {canAct && difference && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending || saveQuantity.isPending} onClick={requestRecount} aria-label={`Pedir otro conteo de ${product.descripcion}`}>
+        {canRecount && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={validation.isPending || saveQuantity.isPending} onClick={requestRecount} aria-label={`Pedir otro conteo de ${product.descripcion}`}>
           <RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo
         </Button>}
       </div>}

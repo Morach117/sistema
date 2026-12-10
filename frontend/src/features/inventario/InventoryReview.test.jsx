@@ -103,21 +103,30 @@ it('completes current zeros with a single button and updates their review status
   expect(requests).toEqual(['/api/inventario/1/completar-ceros'])
 })
 
-it('requires confirming removal of an eligible product and explains why other rows cannot be removed', async () => {
+it('requires confirming removal of an eligible product, explains why other rows cannot be removed, and allows requesting a recount', async () => {
   const deleted = []
-  setup(<InventoryZeroProducts inventoryId={2} />, ({ url, method }) => {
+  const onAction = vi.fn()
+  setup(<InventoryZeroProducts inventoryId={2} onAction={onAction} />, ({ url, method }) => {
     if (method === 'delete') {
       deleted.push(url)
       return { id: 7 }
     }
-    return { productos: [
-      ...(!deleted.length ? [{ id: 7, descripcion: 'Lápiz', cantidad: 0, existencia: 0, completo: true, puede_eliminar: true }] : []),
-      { id: 8, descripcion: 'Cinta', cantidad: 0, existencia: 2, completo: true, puede_eliminar: false, motivo: 'El catálogo marca existencia' },
-    ] }
+    return {
+      inventario: { id: 2, estado: 'abierto' },
+      productos: [
+        ...(!deleted.length ? [{ id: 7, version: 1, descripcion: 'Lápiz', cantidad: 0, existencia: 0, completo: true, puede_eliminar: true }] : []),
+        { id: 8, version: 2, descripcion: 'Cinta', cantidad: 0, existencia: 2, completo: true, puede_eliminar: false, motivo: 'El catálogo marca existencia' },
+      ],
+    }
   })
   const button = await screen.findByRole('button', { name: 'Eliminar Lápiz' })
   expect(screen.queryByRole('button', { name: 'Eliminar Cinta' })).toBeNull()
   expect(screen.getByText('El catálogo marca existencia')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Pedir otro conteo de Cinta' }))
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({
+    url: '/api/inventario/partidas/8/reconteo',
+    payload: { version: 2 },
+  }))
   fireEvent.click(button)
   expect(deleted).toEqual([])
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))

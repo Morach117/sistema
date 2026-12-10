@@ -36,8 +36,9 @@ it('explains separate new and accumulated exports and prevents empty new downloa
   expect(download).toHaveBeenCalledWith('total')
 })
 
-it('shows a searchable preview of new batch and accumulated products with validated and zero breakdown', async () => {
+it('shows a searchable preview of new batch and accumulated products with validated and zero breakdown and allows recounting exported items', async () => {
   const requests = []
+  const onAction = vi.fn()
   api.defaults.adapter = async (config) => {
     requests.push({ url: config.url, params: config.params })
     return {
@@ -51,26 +52,31 @@ it('shows a searchable preview of new batch and accumulated products with valida
           tipo: config.params.tipo,
           resumen: { total: 2, validados: 1, ceros: 1, letras_aprobadas: 0 },
           productos: [
-            { id: 4, letra: 'B', clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: 10, cantidad: 13, diferencia: 3, empleado: 'María', origen: 'validado', descargado: false },
-            { id: 5, letra: 'B', clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Borrador', existencia: 2, cantidad: 0, diferencia: -2, empleado: 'María', origen: 'cero_completado', descargado: true },
+            { id: 4, version: 2, letra: 'B', clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: 10, cantidad: 10, diferencia: 0, empleado: 'María', origen: 'validado', descargado: false },
+            { id: 5, version: 3, letra: 'B', clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Abaco Barrilito', existencia: 13, cantidad: 0, diferencia: -13, empleado: 'María', origen: 'cero_completado', descargado: true },
           ],
         },
       },
     }
   }
-  render(<InventoryDownloads summary={{ ...summary, exportacion: { nuevos: 2, total: 2 } }} onDownload={vi.fn()} />)
+  render(<InventoryDownloads summary={{ ...summary, exportacion: { nuevos: 2, total: 2 } }} onDownload={vi.fn()} onAction={onAction} />)
   fireEvent.click(screen.getByRole('button', { name: 'Ver productos de lote nuevo' }))
   expect(await screen.findByText('Vista previa: Lote nuevo')).toBeVisible()
   expect(screen.getByText(/2 productos · 1 validado · 1 en cero completados/)).toBeVisible()
   expect(screen.getByText('Bolígrafo')).toBeVisible()
-  expect(screen.getByText('Borrador')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Validados (1)' }))
-  expect(screen.getByText('Bolígrafo')).toBeVisible()
-  expect(screen.queryByText('Borrador')).toBeNull()
+  expect(screen.getByText('Abaco Barrilito')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Con diferencia (1)' }))
+  expect(screen.queryByText('Bolígrafo')).toBeNull()
+  expect(screen.getByText('Abaco Barrilito')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Ver productos de inventario acumulado' }))
   expect(await screen.findByText('Vista previa: Inventario acumulado')).toBeVisible()
   expect(screen.getByText('En lote nuevo')).toBeVisible()
   expect(screen.getByText('Ya descargado')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Pedir otro conteo de Abaco Barrilito' }))
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({
+    url: '/api/inventario/partidas/5/reconteo',
+    payload: { version: 3 },
+  }))
   expect(requests).toEqual([
     { url: '/api/inventario/1/exportar/previa', params: { tipo: 'nuevo' } },
     { url: '/api/inventario/1/exportar/previa', params: { tipo: 'total' } },

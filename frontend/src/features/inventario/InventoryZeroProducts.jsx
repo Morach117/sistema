@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Search, Trash2 } from 'lucide-react'
+import { RotateCcw, Search, Trash2 } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,7 +9,7 @@ import '@/styles/inventory-review.css'
 
 const VISIBLE_PRODUCTS = 30
 
-export default function InventoryZeroProducts({ inventoryId }) {
+export default function InventoryZeroProducts({ inventoryId, onAction }) {
   const [search, setSearch] = useState('')
   const [visible, setVisible] = useState(VISIBLE_PRODUCTS)
   const [selected, setSelected] = useState(null)
@@ -40,8 +40,25 @@ export default function InventoryZeroProducts({ inventoryId }) {
     onSettled: () => { actionPending.current = false },
   })
   const products = zeros.data?.productos || []
+  const closed = zeros.data?.inventario?.estado === 'cerrado'
   const query = search.trim().toLocaleLowerCase('es-MX')
   const matches = products.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some((value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query)))
+
+  function requestRecount(product, event) {
+    const trigger = event.currentTarget
+    onAction?.({
+      title: 'Pedir otro conteo',
+      description: `El empleado volverá a contar «${product.descripcion}». Al validarlo de nuevo entrará en el siguiente lote nuevo.`,
+      url: `/api/inventario/partidas/${product.id}/reconteo`,
+      payload: { version: product.version },
+      submitLabel: 'Pedir otro conteo',
+      returnFocus: (closeEvent) => {
+        closeEvent.preventDefault()
+        const target = trigger.isConnected ? trigger : titleRef.current
+        target?.focus()
+      },
+    })
+  }
 
   return (
     <section aria-labelledby="inventory-zero-title" className="inventory-review-layout">
@@ -65,7 +82,11 @@ export default function InventoryZeroProducts({ inventoryId }) {
             <div><dt>Conteo físico</dt><dd>{quantity(product.cantidad)}</dd></div>
             <div><dt>Existencia actual</dt><dd>{quantity(product.existencia)}</dd></div>
           </dl>
-          {product.puede_eliminar ? <Button type="button" variant="outline" className="inventory-review-row-action inventory-delete-product" disabled={remove.isPending} aria-label={`Eliminar ${product.descripcion}`} onClick={(event) => { triggerRef.current = event.currentTarget; setMessage(''); remove.reset(); setSelected(product) }}><Trash2 aria-hidden="true" className="h-4 w-4" />Eliminar producto</Button> : product.motivo && <p className="inventory-review-product-note">{product.motivo}</p>}
+          <div className="inventory-review-product-actions">
+            {!closed && onAction && product.version != null && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={remove.isPending} aria-label={`Pedir otro conteo de ${product.descripcion}`} onClick={(event) => requestRecount(product, event)}><RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo</Button>}
+            {product.puede_eliminar && <Button type="button" variant="outline" className="inventory-review-row-action inventory-delete-product" disabled={remove.isPending} aria-label={`Eliminar ${product.descripcion}`} onClick={(event) => { triggerRef.current = event.currentTarget; setMessage(''); remove.reset(); setSelected(product) }}><Trash2 aria-hidden="true" className="h-4 w-4" />Eliminar producto</Button>}
+          </div>
+          {!product.puede_eliminar && product.motivo && <p className="inventory-review-product-note">{product.motivo}</p>}
         </li>)}
       </ul>
       {visible < matches.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({matches.length - visible})</Button>}

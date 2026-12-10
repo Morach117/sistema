@@ -119,7 +119,7 @@ function InventoryWorkspace({ user, zeroPage }) {
         {isAdmin || sessions.length > 1 ? <div className="inventory-session-bar"><label className="grid min-w-0 flex-1 gap-1.5 text-sm font-semibold">Jornada de inventario<select value={selectedId} disabled={capturePending || !!downloading} onChange={(event) => { setInventoryId(event.target.value); setAssignmentId(null); setDownloadError(null) }} className={inventoryField}>{sessions.map((session) => <option key={session.id} value={session.id}>{session.nombre}{session.estado === 'cerrado' ? ' · Cerrada' : ''}</option>)}</select></label>{isAdmin && !zeroPage && <Button type="button" variant="outline" className="gap-2" disabled={summary.isFetching || capturePending || !!downloading} onClick={refreshSession}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${summary.isFetching ? 'animate-spin' : ''}`} />Actualizar jornada</Button>}</div> : <p className="inventory-session-name">{sessions[0].nombre}</p>}
         {closed && !zeroPage && <p role="status" className="inventory-note text-sm">Jornada cerrada. Los resultados están disponibles para consulta.</p>}
         {downloadError && !zeroPage && <p role="alert" className="inventory-note text-sm text-destructive">{downloadError}</p>}
-        {zeroPage ? <InventoryZeroProducts key={selectedId} inventoryId={selectedId} /> : assignmentId ? <InventoryCount key={`${user.id}:${assignmentId}`} assignmentId={assignmentId} user={user} onBack={() => setAssignmentId(null)} onAction={setAction} onPendingChange={setCapturePending} /> : <>
+        {zeroPage ? <InventoryZeroProducts key={selectedId} inventoryId={selectedId} onAction={setAction} /> : assignmentId ? <InventoryCount key={`${user.id}:${assignmentId}`} assignmentId={assignmentId} user={user} onBack={() => setAssignmentId(null)} onAction={setAction} onPendingChange={setCapturePending} /> : <>
           {summary.isLoading && <p role="status" className="inventory-empty text-sm text-muted-foreground">Cargando inventario…</p>}
           {summary.error && <div role="alert" className="inventory-empty text-sm text-destructive"><p>{inventoryError(summary.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => summary.refetch()}>Reintentar inventario</Button></div>}
           {summary.data && (!summary.error || (!isAdmin && ![403, 404].includes(summary.error?.response?.status))) && <>
@@ -128,12 +128,12 @@ function InventoryWorkspace({ user, zeroPage }) {
             {view === 'asignar' && <InventoryLetters key={selectedId} summary={summary.data} />}
             {view === 'revision' && <InventoryReview key={selectedId} inventoryId={selectedId} summary={summary.data} onAction={setAction} onOpenAssignment={setAssignmentId} />}
             {view === 'fotografias' && <InventoryPhotos />}
-            {view === 'descargas' && <InventoryDownloads summary={summary.data} onDownload={download} downloading={downloading} disabled={capturePending} />}
+            {view === 'descargas' && <InventoryDownloads summary={summary.data} onDownload={download} downloading={downloading} disabled={capturePending} onAction={setAction} />}
           </>}
         </>}
         {isAdmin && summary.data && !zeroPage && <footer className="inventory-admin-footer"><Button type="button" variant="ghost" disabled={capturePending || !!downloading} onClick={() => setAction(closed ? { title: 'Reabrir jornada', description: 'Podrás corregir cantidades o pedir reconteos. Las cantidades que cambies deberán validarse de nuevo.', url: `/api/inventario/${selectedId}/reabrir`, payload: {}, submitLabel: 'Reabrir jornada' } : { title: 'Cerrar jornada de inventario', description: 'Todos los productos deben estar asignados y validados. Podrás consultar y descargar los resultados.', url: `/api/inventario/${selectedId}/cerrar`, payload: {}, submitLabel: 'Cerrar jornada' })}>{closed ? 'Reabrir jornada' : 'Cerrar jornada'}</Button></footer>}
       </>}
-      {action && <InventoryActionDialog key={action.url + action.title} action={action} onClose={() => setAction(null)} onSuccess={(result) => { if (action.created) { setInventoryId(result.id); navigate('asignar') } }} />}
+      {action && <InventoryActionDialog key={action.url + action.title} action={action} onClose={() => setAction(null)} onSuccess={(result) => { action.onSuccess?.(result); if (action.created) { setInventoryId(result.id); navigate('asignar') } }} />}
     </div>
   )
 }

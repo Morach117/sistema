@@ -481,26 +481,29 @@ function createInventoryService({ pool = database } = {}) {
     async zeroProducts({ id, user }) {
       authorize(user, true);
       const inventoryId = positiveId(id);
-      const [inventory] = await rows(pool, 'SELECT id FROM inventarios WHERE id = ?', [inventoryId]);
+      const [inventory] = await rows(pool, 'SELECT id, estado FROM inventarios WHERE id = ?', [inventoryId]);
       if (!inventory) fail('La jornada de inventario no existe.', 404);
       const tables = await availableWarehouseTables(pool);
       const inWarehouse = (table) => tables.has(table)
         ? `EXISTS (SELECT 1 FROM ${table} b WHERE b.clave_sicar = c.clave_sicar COLLATE utf8mb4_general_ci)`
         : '0';
-      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad,
+      const products = await rows(pool, `SELECT p.id, p.version, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad,
         p.existencia AS existencia_inventario, c.existencia, ${approvedItem} AS completo,
         EXISTS (SELECT 1 FROM inventario_partidas n WHERE n.inventario_id > p.inventario_id AND n.clave_sicar = p.clave_sicar) AS jornada_posterior,
         ${inWarehouse('bodega_inventario')} AS en_bodega, ${inWarehouse('bodega_movimientos')} AS historial_bodega
         FROM inventario_partidas p JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
         JOIN cat_productos c ON c.clave_sicar = p.clave_sicar COLLATE utf8mb4_general_ci
         WHERE p.inventario_id = ? AND p.cantidad = 0 AND p.reconteo_pendiente = 0 ORDER BY p.id`, [inventoryId]);
-      return { productos: products.map((row) => {
-        const completo = Boolean(Number(row.completo));
-        const motivo = zeroRemovalReason({ ...row, completo });
-        return { ...numberFields(row, ['id', 'existencia', 'existencia_inventario', 'cantidad']),
-          clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
-          completo, puede_eliminar: motivo === null, motivo };
-      }) };
+      return {
+        inventario: { id: Number(inventory.id), estado: inventory.estado },
+        productos: products.map((row) => {
+          const completo = Boolean(Number(row.completo));
+          const motivo = zeroRemovalReason({ ...row, completo });
+          return { ...numberFields(row, ['id', 'version', 'existencia', 'existencia_inventario', 'cantidad']),
+            clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
+            completo, puede_eliminar: motivo === null, motivo };
+        }),
+      };
     },
 
     async deleteZeroProduct({ id, partidaId, user }) {
@@ -575,7 +578,7 @@ function createInventoryService({ pool = database } = {}) {
             : 'letra_aprobada';
         const descargado = row.exportado_version !== null && Number(row.exportado_version) === Number(row.version);
         return {
-          ...numberFields(row, ['id', 'existencia', 'cantidad', 'diferencia']),
+          ...numberFields(row, ['id', 'version', 'existencia', 'cantidad', 'diferencia']),
           clave_sicar: row.clave_sicar,
           codigo_barras: row.codigo_barras,
           descripcion: row.descripcion,
