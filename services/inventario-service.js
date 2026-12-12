@@ -418,7 +418,7 @@ function createInventoryService({ pool = database } = {}) {
         LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
         LEFT JOIN usuarios u ON u.id = m.usuario_id
         WHERE p.inventario_id = ? AND m.tipo = 'conteo' AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL
-        ORDER BY p.id, m.id`, [inventoryId]);
+        ORDER BY p.descripcion, p.id, m.id`, [inventoryId]);
       const users = new Map();
       const firstCounts = new Map();
       const activeCounters = new Map();

@@ -9,6 +9,28 @@ import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
 
 const VISIBLE_PRODUCTS = 30
+const alphaCollator = new Intl.Collator('es-MX', { sensitivity: 'base', numeric: true })
+
+function productLetter(product) {
+  if (product.letra && String(product.letra).trim()) return String(product.letra).trim().toUpperCase()
+  const trimmed = String(product.descripcion ?? '').trim()
+  if (!trimmed) return '#'
+  const firstChar = trimmed.charAt(0).toUpperCase()
+  if (firstChar === 'Ñ') return 'Ñ'
+  const base = firstChar.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return /^[A-Z]$/.test(base) ? base : '#'
+}
+
+function compareLetters(left, right) {
+  if (left === right) return 0
+  if (left === '#') return 1
+  if (right === '#') return -1
+  return alphaCollator.compare(left, right)
+}
+
+function compareProductsAlpha(left, right) {
+  return alphaCollator.compare(left.descripcion || '', right.descripcion || '') || Number(left.id) - Number(right.id)
+}
 
 function reviewProductPriority(product, personId) {
   const recount = Boolean(product.reconteo_pendiente)
@@ -179,22 +201,25 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   )
 }
 
-function ReviewEmployee({ person, products, first, searching, closed, onAction }) {
+function ReviewEmployee({ person, products, filtered, first, searching, closed, onAction }) {
   const [open, setOpen] = useState(first)
   const [visibleActive, setVisibleActive] = useState(VISIBLE_PRODUCTS)
   const [visibleDone, setVisibleDone] = useState(VISIBLE_PRODUCTS)
   const ordered = products
-    .map((product, index) => ({ product, index, priority: reviewProductPriority(product, person.id) }))
-    .sort((left, right) => left.priority - right.priority || left.index - right.index)
+    .map((product) => ({ product, priority: reviewProductPriority(product, person.id) }))
+    .sort((left, right) => left.priority - right.priority || compareProductsAlpha(left.product, right.product))
   const activeProducts = ordered.filter(({ priority }) => priority < 2).map(({ product }) => product)
   const doneProducts = ordered.filter(({ priority }) => priority === 2).map(({ product }) => product)
   const [doneOpen, setDoneOpen] = useState(false)
   const showDone = doneOpen || searching || activeProducts.length === 0
+  const countLabel = filtered
+    ? `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`
+    : `${person.total} ${person.total === 1 ? 'producto contado' : 'productos contados'}`
   return (
     <details className="inventory-review-employee" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span className="inventory-review-person"><span>{person.nombre}</span>{person.usuario && <small>{person.usuario}</small>}</span>
-        <span>{person.total} {person.total === 1 ? 'producto contado' : 'productos contados'}</span>
+        <span>{countLabel}</span>
         <ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" />
       </summary>
       {open && <div className="inventory-review-employee-body">
@@ -225,6 +250,7 @@ function ReviewEmployee({ person, products, first, searching, closed, onAction }
 
 export default function InventoryReview({ inventoryId, summary, onAction, onOpenAssignment }) {
   const [search, setSearch] = useState('')
+  const [selectedLetter, setSelectedLetter] = useState('')
   const client = useQueryClient()
   const baseUrl = `/api/inventario/${inventoryId}`
   const closed = summary.inventario.estado === 'cerrado'
@@ -241,13 +267,36 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
     onSettled: () => { actionPending.current = false },
   })
   const people = review.data?.usuarios || []
-  const zeroCount = new Set(people.flatMap((person) => person.productos.filter((product) => product.cantidad_actual === 0 && !product.cero_completado && !product.reconteo_pendiente).map((product) => product.id))).size
+  const uniqueProducts = new Map()
+  for (const person of people) {
+    for (const product of person.productos) {
+      if (!uniqueProducts.has(product.id)) uniqueProducts.set(product.id, product)
+    }
+  }
+  const letterMap = new Map()
+  let totalValidated = 0
+  for (const product of uniqueProducts.values()) {
+    const letter = productLetter(product)
+    const entry = letterMap.get(letter) || { letter, total: 0, validated: 0 }
+    entry.total += 1
+    if (product.cantidad_actual != null && !product.reconteo_pendiente && (product.validado || product.cero_completado)) {
+      entry.validated += 1
+      totalValidated += 1
+    }
+    letterMap.set(letter, entry)
+  }
+  const availableLetters = [...letterMap.values()].sort((left, right) => compareLetters(left.letter, right.letter))
+  const activeLetter = availableLetters.some((item) => item.letter === selectedLetter) ? selectedLetter : ''
+  const zeroCount = [...uniqueProducts.values()].filter((product) => product.cantidad_actual === 0 && !product.cero_completado && !product.reconteo_pendiente).length
   const query = search.trim().toLocaleLowerCase('es-MX')
   const matches = (value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query)
-  const groups = people.map((person) => ({
-    person,
-    products: !query || matches(person.nombre) || matches(person.usuario) ? person.productos : person.productos.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some(matches)),
-  })).filter((group) => group.products.length)
+  const groups = people.map((person) => {
+    const byLetter = activeLetter ? person.productos.filter((product) => productLetter(product) === activeLetter) : person.productos
+    const products = !query || matches(person.nombre) || matches(person.usuario)
+      ? byLetter
+      : byLetter.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some(matches))
+    return { person, products }
+  }).filter((group) => group.products.length)
   const assignments = (summary.letras || []).filter((letter) => letter.asignacion_id)
 
   function completeZeros() {
@@ -288,10 +337,25 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
       </details>}
       {review.isLoading && <p role="status" className="inventory-empty">Cargando conteos…</p>}
       {review.error && <div role="alert" className="inventory-empty"><p>{inventoryError(review.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => review.refetch()}>Reintentar</Button></div>}
+      {availableLetters.length > 0 && <nav aria-label="Filtrar revisión por letra" className="inventory-review-letters">
+        <Button type="button" size="sm" variant={activeLetter === '' ? 'default' : 'outline'} aria-pressed={activeLetter === ''} className="inventory-review-letter-tab" onClick={() => setSelectedLetter('')}>
+          <span>Todas</span>
+          <small>{totalValidated}/{uniqueProducts.size}</small>
+        </Button>
+        {availableLetters.map(({ letter, total, validated }) => {
+          const active = activeLetter === letter
+          const pending = total - validated
+          return <Button key={letter} type="button" size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active} className="inventory-review-letter-tab" onClick={() => setSelectedLetter(letter)}>
+            <span>Letra {letter}</span>
+            <small>{validated}/{total}</small>
+            {pending === 0 && total > 0 && <Check aria-hidden="true" className="h-3.5 w-3.5" />}
+          </Button>
+        })}
+      </nav>}
       {people.length > 0 && <label className="inventory-review-search"><span>Buscar empleado o producto</span><span className="inventory-review-search-field"><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} /></span></label>}
-      {review.data && !groups.length && <p className="inventory-empty">{query ? 'No encontramos empleados ni productos con esa búsqueda.' : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
+      {review.data && !groups.length && <p className="inventory-empty">{query ? (activeLetter ? `No encontramos productos en la letra ${activeLetter} con esa búsqueda.` : 'No encontramos empleados ni productos con esa búsqueda.') : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
       <div className="inventory-review-layout">
-        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${query}`} person={person} products={products} first={!!query || index === 0} searching={!!query} closed={closed} onAction={onAction} />)}
+        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} closed={closed} onAction={onAction} />)}
       </div>
     </section>
   )

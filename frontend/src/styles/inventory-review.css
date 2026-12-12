@@ -24,6 +24,21 @@
   font-size: .9375rem;
 }
 
+.inventory-review-letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.inventory-review-letter-tab {
+  gap: .375rem;
+}
+
+.inventory-review-letter-tab small {
+  opacity: .8;
+  font-variant-numeric: tabular-nums;
+}
+
 .inventory-review-search {
   display: grid;
   gap: .375rem;

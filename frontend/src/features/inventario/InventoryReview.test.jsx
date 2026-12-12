@@ -228,6 +228,54 @@ it('hides validated products inside a bottom collapsible section while validatin
   await vi.waitFor(() => expect(puts).toEqual([{ url: '/api/inventario/partidas/4', payload: { cantidad: '7', observacion: '', version: 1 } }]))
 })
 
+it('sorts review products alphabetically and lets the admin filter by letter buttons', async () => {
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, () => ({
+    usuarios: [
+      {
+        id: 10, nombre: 'María', total: 5,
+        productos: [
+          { id: 30, letra: 'Z', descripcion: 'Zacate', cantidad: 4, cantidad_actual: 4, contado_por: 10, cantidad_inicial: 4, existencia: 4, diferencia: 0, asignacion_id: 9, version: 1, validado: false },
+          { id: 10, letra: 'C', descripcion: 'Cuaderno profesional', cantidad: 3, cantidad_actual: 3, contado_por: 10, cantidad_inicial: 3, existencia: 5, diferencia: -2, asignacion_id: 8, version: 1, validado: false },
+          { id: 25, letra: 'A', descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false },
+          { id: 28, letra: 'A', descripcion: 'Ábaco chico', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false },
+          { id: 12, letra: 'A', descripcion: 'Acuarela escolar', cantidad: 1, cantidad_actual: 1, contado_por: 10, cantidad_inicial: 1, existencia: 1, diferencia: 0, asignacion_id: 7, version: 1, validado: true },
+        ],
+      },
+      {
+        id: 11, nombre: 'Mauricio', total: 1,
+        productos: [
+          { id: 40, letra: 'C', descripcion: 'Cinta adhesiva', cantidad: 6, cantidad_actual: 6, contado_por: 11, cantidad_inicial: 6, existencia: 6, diferencia: 0, asignacion_id: 8, version: 1, validado: false },
+        ],
+      },
+    ],
+  }))
+
+  await screen.findByText('Abatelengua')
+  const letterNav = screen.getByRole('navigation', { name: 'Filtrar revisión por letra' })
+  const letterButtons = within(letterNav).getAllByRole('button')
+  expect(letterButtons.map((button) => button.textContent)).toEqual([
+    'Todas1/6',
+    'Letra A1/3',
+    'Letra C0/2',
+    'Letra Z0/1',
+  ])
+
+  const visibleHeadings = () => screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)
+  expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua', 'Cuaderno profesional', 'Zacate'])
+
+  fireEvent.click(within(letterNav).getByRole('button', { name: /Letra C/ }))
+  expect(visibleHeadings()).toEqual(['Cuaderno profesional', 'Cinta adhesiva'])
+
+  fireEvent.click(within(letterNav).getByRole('button', { name: /Letra A/ }))
+  expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua'])
+  fireEvent.click(screen.getByText('Ya validados y atendidos (1)'))
+  expect(await screen.findByText('Acuarela escolar')).toBeVisible()
+  expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua', 'Acuarela escolar'])
+
+  fireEvent.click(within(letterNav).getByRole('button', { name: /Todas/ }))
+  expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua', 'Cuaderno profesional', 'Zacate'])
+})
+
 it('hides quantity modification when the inventory is closed', async () => {
   setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'cerrado' } }} />, () => ({
     usuarios: [{
