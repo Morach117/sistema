@@ -689,6 +689,7 @@ function createInventoryService({ pool = database } = {}) {
             [result.insertId, offset / PHOTO_CHUNK_BYTES, photo.buffer.subarray(offset, offset + PHOTO_CHUNK_BYTES)]);
         }
         const [saved] = await rows(connection, 'SELECT id AS foto_id, mime AS foto_mime, bytes AS foto_bytes, creado_en AS foto_creado_en FROM inventario_fotografias WHERE id = ?', [result.insertId]);
+        if (!saved?.foto_id) fail('No se pudo confirmar el guardado de la fotografía en el servidor. Intenta de nuevo.', 503);
         return { id: itemId, clave_sicar: item.clave_sicar, foto: photoFields(saved) };
       });
     },

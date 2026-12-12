@@ -55,3 +55,26 @@ it('refuses to upload a photo under a changed account session', async () => {
   await expect(result.current.upload({ id: 3 }, new File(['image'], 'producto.jpg', { type: 'image/jpeg' }))).rejects.toMatchObject({ response: { status: 403 } })
   expect(post).not.toHaveBeenCalled()
 })
+
+it('throws an explicit error instead of silently dropping a photo when another upload is in flight', async () => {
+  let resolveFirst
+  vi.spyOn(api, 'post').mockImplementation(() => new Promise((resolve) => { resolveFirst = resolve }))
+  const { result } = renderHook(() => useInventoryPhotos({ userId: 7, assignmentId: 2 }))
+
+  const first = result.current.upload({ id: 3 }, new File(['first'], 'a.jpg', { type: 'image/jpeg' }))
+  await expect(result.current.upload({ id: 4 }, new File(['second'], 'b.jpg', { type: 'image/jpeg' }))).rejects.toThrow(/subiendo otra fotografía/i)
+
+  await act(async () => {
+    resolveFirst({ data: { data: { id: 3, foto: { id: 21 } } } })
+    await first
+  })
+})
+
+it('rejects when the server response does not confirm a saved photo id', async () => {
+  const uploaded = vi.fn()
+  vi.spyOn(api, 'post').mockResolvedValue({ data: { data: { id: 3, foto: null } } })
+  const { result } = renderHook(() => useInventoryPhotos({ userId: 7, assignmentId: 2, onUploaded: uploaded }))
+
+  await expect(result.current.upload({ id: 3 }, new File(['image'], 'producto.jpg', { type: 'image/jpeg' }))).rejects.toThrow(/no confirmó el guardado/i)
+  expect(uploaded).not.toHaveBeenCalled()
+})

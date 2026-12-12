@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Camera, ImageOff, Upload, X } from 'lucide-react'
+import { Camera, Check, ImageOff, Upload, X } from 'lucide-react'
 import api from '@/lib/api'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -204,6 +204,7 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
   const [cameraOpen, setCameraOpen] = useState(false)
   const [captured, setCaptured] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [savedNotice, setSavedNotice] = useState(false)
   const mounted = useRef(true)
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -283,35 +284,58 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
     }
   }
 
+  async function sendPhoto(entry) {
+    if (!entry || uploading) return false
+    if (typeof onUpload !== 'function') {
+      if (mounted.current) setError('No se pudo preparar el envío de la fotografía. Intenta de nuevo.')
+      return false
+    }
+    setError(null)
+    setSavedNotice(false)
+    setUploading(true)
+    try {
+      const confirmed = await onUpload(product, entry.file, entry.operacionId)
+      if (!confirmed?.foto?.id) {
+        throw new Error('El servidor no confirmó el guardado de la fotografía. Intenta de nuevo.')
+      }
+      if (mounted.current) {
+        setCaptured(null)
+        setSavedNotice(true)
+      }
+      return true
+    } catch (failure) {
+      if (mounted.current) setError(failure?.response?.data?.error || failure?.message || inventoryError(failure))
+      return false
+    } finally {
+      if (mounted.current) setUploading(false)
+    }
+  }
+
   async function handleNativeCapture(event) {
     const input = event.target
     const rawFile = input.files?.[0]
     if (!rawFile) return
     setError(null)
+    setSavedNotice(false)
     setProcessingCapture(true)
+    let entry = null
     try {
       const file = await normalizeCapturedFile(rawFile)
-      if (mounted.current) setCaptured({ file, operacionId: inventoryOperationId() })
+      entry = { file, operacionId: inventoryOperationId() }
+      if (mounted.current) setCaptured(entry)
     } catch (failure) {
       if (mounted.current) setError(failure.message || 'Solo se permiten fotografías JPG, PNG o WebP de hasta 5 MB.')
     } finally {
       input.value = ''
       if (mounted.current) setProcessingCapture(false)
     }
+    if (entry && mounted.current) {
+      await sendPhoto(entry)
+    }
   }
 
   async function uploadCaptured() {
-    if (!captured || uploading) return
-    setError(null)
-    setUploading(true)
-    try {
-      await onUpload(product, captured.file, captured.operacionId)
-      if (mounted.current) setCaptured(null)
-    } catch (failure) {
-      if (mounted.current) setError(failure?.response?.data?.error || failure?.message || inventoryError(failure))
-    } finally {
-      if (mounted.current) setUploading(false)
-    }
+    await sendPhoto(captured)
   }
 
   function cancelCapture() {
@@ -342,15 +366,16 @@ export default function InventoryProductPhoto({ product, canUpload, onUpload, di
       </div>
     </div>}
     {captured && !cameraOpen && <>
-      <p role="status" className="text-sm text-muted-foreground">Foto lista para subir al servidor. No se guarda en este dispositivo.</p>
+      <p role="status" className="text-sm text-muted-foreground">{uploading ? 'Subiendo fotografía al servidor…' : error ? 'La foto aún no llega al servidor. Reintenta o tómala de nuevo.' : 'Foto lista para subir al servidor. No se guarda en este dispositivo.'}</p>
       <div className="inventory-photo-actions flex flex-wrap gap-2">
-        <Button type="button" className="gap-2" disabled={busy} onClick={uploadCaptured}><Upload aria-hidden="true" className="h-4 w-4" />{uploading ? 'Subiendo fotografía…' : 'Subir fotografía'}</Button>
+        <Button type="button" className="gap-2" disabled={busy} onClick={uploadCaptured}><Upload aria-hidden="true" className="h-4 w-4" />{uploading ? 'Subiendo fotografía…' : error ? 'Reintentar subida' : 'Subir fotografía'}</Button>
         {useNativeCamera
           ? <label htmlFor={inputId} className={cn(buttonVariants({ variant: 'outline' }), 'inventory-camera-trigger gap-2', busy && 'pointer-events-none opacity-50')} aria-disabled={busy || undefined}><Camera aria-hidden="true" className="h-4 w-4" />Tomar otra</label>
           : <Button type="button" variant="outline" className="gap-2" disabled={busy} onClick={openLiveCamera}><Camera aria-hidden="true" className="h-4 w-4" />Tomar otra</Button>}
         <Button type="button" variant="ghost" className="gap-2" disabled={busy} onClick={cancelCapture}><X aria-hidden="true" className="h-4 w-4" />Cancelar</Button>
       </div>
     </>}
+    {savedNotice && !captured && !cameraOpen && <p role="status" className="flex items-center gap-1.5 text-sm font-medium text-success"><Check aria-hidden="true" className="h-4 w-4" />Fotografía guardada en el servidor.</p>}
     {canUpload && !cameraOpen && !captured && <div className="inventory-photo-actions flex flex-wrap gap-2">
       {useNativeCamera
         ? <label htmlFor={inputId} className={cn(buttonVariants({ variant: 'outline' }), 'inventory-camera-trigger gap-2', busy && 'pointer-events-none opacity-50')} aria-disabled={busy || undefined}><Camera aria-hidden="true" className="h-4 w-4" />{triggerLabel}</label>

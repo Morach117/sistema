@@ -63,9 +63,10 @@ it('opens the live camera on desktop, captures in memory, stops tracks, and uplo
   expect(upload.mock.calls[0][1].type).toBe('image/jpeg')
   expect(upload.mock.calls[0][2]).toEqual(expect.any(String))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Subir fotografía' })).not.toBeInTheDocument())
+  expect(screen.getByText('Fotografía guardada en el servidor.')).toBeVisible()
 })
 
-it('uses native camera label on Android Chrome (Xiaomi/Honor/Samsung), handles empty MIME type, and keeps retake linked', async () => {
+it('uses native camera label on Android Chrome (Xiaomi/Honor/Samsung), handles empty MIME type, and auto-uploads immediately', async () => {
   Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (Linux; Android 14; 2312DRA50G) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36' })
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } })
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:android') })
@@ -83,14 +84,35 @@ it('uses native camera label on Android Chrome (Xiaomi/Honor/Samsung), handles e
   const androidPhoto = new File([validJpegBytes], 'IMG_20261207.jpg', { type: '' })
   fireEvent.change(input, { target: { files: [androidPhoto] } })
 
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Subir fotografía' })).toBeEnabled())
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+  expect(upload.mock.calls[0][1].type).toBe('image/jpeg')
+  expect(await screen.findByText('Fotografía guardada en el servidor.')).toBeVisible()
+})
+
+it('shows an error and keeps the photo in memory with retry if mobile auto-upload fails', async () => {
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (Linux; Android 14; 2312DRA50G) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36' })
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } })
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:retry') })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+  const upload = vi.fn()
+    .mockRejectedValueOnce(new Error('Sin conexión temporal con el servidor.'))
+    .mockResolvedValueOnce({ id: 3, foto: { id: 15 } })
+
+  render(<InventoryProductPhoto product={product} canUpload onUpload={upload} />)
+  const input = screen.getByLabelText(/Tomar fotografía de Cuaderno profesional/)
+  fireEvent.change(input, { target: { files: [new File([validJpegBytes], 'IMG_RETRY.jpg', { type: 'image/jpeg' })] } })
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión temporal con el servidor.')
+  const retryButton = screen.getByRole('button', { name: 'Reintentar subida' })
+  expect(retryButton).toBeEnabled()
   const retake = screen.getByText('Tomar otra').closest('label')
   expect(retake).toHaveAttribute('for', input.id)
   expect(document.getElementById(input.id)).toBe(input)
 
-  fireEvent.click(screen.getByRole('button', { name: 'Subir fotografía' }))
-  await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
-  expect(upload.mock.calls[0][1].type).toBe('image/jpeg')
+  fireEvent.click(retryButton)
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+  expect(upload.mock.calls[1][2]).toBe(upload.mock.calls[0][2])
+  expect(await screen.findByText('Fotografía guardada en el servidor.')).toBeVisible()
 })
 
 it('shows a clear camera error on desktop when permission is denied instead of opening a gallery', async () => {
@@ -102,7 +124,7 @@ it('shows a clear camera error on desktop when permission is denied instead of o
   expect(await screen.findByRole('alert')).toHaveTextContent('Permiso de cámara denegado')
 })
 
-it('falls back to native camera capture when getUserMedia is unavailable and rejects non-photo files', async () => {
+it('falls back to native camera capture when getUserMedia is unavailable, rejects non-photo files, and auto-uploads valid photos', async () => {
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:native') })
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
@@ -116,9 +138,8 @@ it('falls back to native camera capture when getUserMedia is unavailable and rej
   expect(upload).not.toHaveBeenCalled()
 
   fireEvent.change(input, { target: { files: [new File([validJpegBytes], 'camara.jpg', { type: 'image/jpeg' })] } })
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Subir fotografía' })).toBeEnabled())
-  fireEvent.click(screen.getByRole('button', { name: 'Subir fotografía' }))
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText('Fotografía guardada en el servidor.')).toBeVisible()
 })
 
 it('loads stored photos through the authenticated API instead of an unprotected image URL', async () => {

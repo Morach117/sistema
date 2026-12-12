@@ -49,7 +49,7 @@ export default function InventoryProductCard({ product, isAdmin, editable, entry
         {editable && <Button type="button" variant="outline" className="gap-2" disabled={locked || !!entry || validating} onClick={() => onRecount(product)}><RotateCcw aria-hidden="true" className="h-4 w-4" />Mandar a reconteo</Button>}
       </div>}
       {isAdmin && validationError && <p role="alert" className="mt-2 text-sm text-destructive">{inventoryError(validationError)}</p>}
-      {compact && photo ? <div className="inventory-compact-photo"><Button type="button" variant="ghost" className="gap-2" aria-expanded={photoOpen} onClick={() => setPhotoOpen((value) => !value)}><Camera aria-hidden="true" className="h-4 w-4" />{photoOpen ? 'Ocultar foto' : 'Fotografía'}</Button>{photoOpen && photo}</div> : photo}
+      {compact && photo ? <div className="inventory-compact-photo"><Button type="button" variant="ghost" className="gap-2" aria-expanded={photoOpen} onClick={() => setPhotoOpen((value) => !value)}><Camera aria-hidden="true" className="h-4 w-4" />{photoOpen ? 'Ocultar foto' : product.foto ? 'Fotografía · Guardada' : 'Fotografía'}</Button>{photoOpen && photo}</div> : photo}
     </article>
   )
 }

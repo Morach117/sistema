@@ -2,6 +2,7 @@ const express = require('express');
 const auth = require('../middleware/auth');
 const { authorize, denyAccess } = require('../middleware/authorize');
 const { asyncHandler } = require('../middleware/errors');
+const { log } = require('../utils/logger');
 const multer = require('multer');
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 1, parts: 3 },
   fileFilter(_req, file, callback) {
@@ -11,7 +12,13 @@ const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
 }).single('fotografia');
 function parsePhoto(req, res, next) {
   photoUpload(req, res, (error) => {
-    if (error instanceof multer.MulterError) return next(Object.assign(new Error('Selecciona una sola fotografía JPG, PNG o WebP de hasta 5 MB.'), { status: 422, isPublic: true }));
+    if (error instanceof multer.MulterError) {
+      log('warn', 'Inventario photo upload rejected by multer', { partidaId: req.params?.id, userId: req.user?.id, code: error.code });
+      return next(Object.assign(new Error('Selecciona una sola fotografía JPG, PNG o WebP de hasta 5 MB.'), { status: 422, isPublic: true }));
+    }
+    if (error) {
+      log('warn', 'Inventario photo upload rejected', { partidaId: req.params?.id, userId: req.user?.id, message: error.message });
+    }
     return next(error);
   });
 }

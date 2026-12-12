@@ -17,7 +17,9 @@ export default function useInventoryPhotos({ userId, assignmentId, onUploaded })
   }, [])
 
   const upload = useCallback(async (product, file, operacionId = inventoryOperationId()) => {
-    if (sending.current) return null
+    if (sending.current) {
+      throw new Error('Ya se está subiendo otra fotografía. Espera un momento e intenta de nuevo.')
+    }
     if (navigator.onLine === false) {
       throw new Error('Se necesita conexión con el servidor para subir la fotografía. No se guardó ninguna imagen en este dispositivo.')
     }
@@ -30,7 +32,10 @@ export default function useInventoryPhotos({ userId, assignmentId, onUploaded })
       const form = new FormData()
       form.append('fotografia', file, file.name || 'producto.jpg')
       form.append('operacionId', operacionId)
-      const result = (await api.post(`/api/inventario/partidas/${product.id}/fotografia`, form, { timeout: 30_000 })).data.data
+      const result = (await api.post(`/api/inventario/partidas/${product.id}/fotografia`, form, { timeout: 60_000 })).data?.data
+      if (!result?.foto?.id) {
+        throw new Error('El servidor no confirmó el guardado de la fotografía. Intenta de nuevo.')
+      }
       await updateInventoryProductCache(userId, assignmentId, result).catch(() => {})
       callback.current?.(result)
       return result
