@@ -53,6 +53,7 @@ export default function Catalogo() {
     onSuccess: (response) => {
       setPagination((current) => ({ ...current, pageIndex: 0 }))
       queryClient.invalidateQueries({ queryKey: ['catalogo'] })
+      queryClient.invalidateQueries({ queryKey: ['inventario'] })
       const imported = response?.data?.imported || 0
       toast.success('Catálogo actualizado', { description: `${imported.toLocaleString('es-MX')} productos importados.` })
     },

@@ -56,6 +56,8 @@ const numberFields = (row, fields) => Object.fromEntries(fields.filter((key) => 
 const assignmentFields = (row) => ({ ...row, ...numberFields(row, ['id', 'inventario_id', 'usuario_id', 'asignacion_id', 'total', 'contados', 'diferencias', 'reconteos']) });
 const photoFields = (row) => row?.foto_id ? { id: Number(row.foto_id), mime: row.foto_mime, bytes: Number(row.foto_bytes), creado_en: row.foto_creado_en, url: `/api/inventario/fotografias/${row.foto_id}/archivo` } : null;
 const approvedItem = "(a.estado = 'aprobada' OR p.validado_por IS NOT NULL OR p.cero_completado_por IS NOT NULL)";
+const catalogJoin = 'LEFT JOIN cat_productos c ON c.clave_sicar = p.clave_sicar COLLATE utf8mb4_general_ci';
+const liveStock = (open) => (open ? 'COALESCE(c.existencia, p.existencia)' : 'p.existencia');
 const warehouseTables = ['bodega_inventario', 'bodega_movimientos'];
 
 function countValidated(item, assignmentState) {
@@ -201,14 +203,16 @@ function createInventoryService({ pool = database } = {}) {
         FROM inventarios i WHERE i.id = ?
         ${own ? 'AND EXISTS (SELECT 1 FROM inventario_asignaciones a WHERE a.inventario_id = i.id AND a.usuario_id = ?)' : ''}`, own ? [user.id, inventoryId, user.id] : [user.id, inventoryId]);
       if (!inventory) fail('La jornada no existe o no tienes letras asignadas.', 404);
+      const open = inventory.estado === 'abierto';
+      const stock = liveStock(open);
       const letters = await rows(pool, `SELECT p.letra, COUNT(p.id) AS total, SUM(p.cantidad IS NOT NULL) AS contados,
         SUM(p.reconteo_pendiente <> 0) AS reconteos,
-        ${own ? '' : `SUM(p.cantidad IS NOT NULL AND p.cantidad <> p.existencia) AS diferencias,
+        ${own ? '' : `SUM(p.cantidad IS NOT NULL AND p.cantidad <> ${stock}) AS diferencias,
           SUM(${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0) AS aprobados,
           SUM(${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0 AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)) AS nuevos,`}
         a.id AS asignacion_id, a.usuario_id, u.nombre AS empleado, a.estado, a.nota_revision
         FROM inventario_partidas p LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
-        LEFT JOIN usuarios u ON u.id = a.usuario_id WHERE p.inventario_id = ? ${own ? 'AND a.usuario_id = ?' : ''}
+        LEFT JOIN usuarios u ON u.id = a.usuario_id${!own && open ? ` ${catalogJoin}` : ''} WHERE p.inventario_id = ? ${own ? 'AND a.usuario_id = ?' : ''}
         GROUP BY p.letra, a.id, a.usuario_id, u.nombre, a.estado, a.nota_revision
         ORDER BY ${own ? "a.estado <> 'pendiente', reconteos DESC, SUM(p.cantidad IS NULL) DESC, a.id" : 'p.letra'}`, own ? [inventoryId, user.id] : [inventoryId]);
       const employees = own ? [] : await rows(pool, `SELECT u.id, u.nombre, u.usuario,
@@ -269,19 +273,22 @@ function createInventoryService({ pool = database } = {}) {
         filters.push('(p.descripcion LIKE ? OR p.clave_sicar LIKE ? OR p.codigo_barras LIKE ?)');
         parameters.push(`%${term}%`, `%${term}%`, `%${term}%`);
       }
+      const open = assignment.inventario_estado === 'abierto';
+      const stock = liveStock(open);
+      const joinCatalog = user.rol === 'admin' && open ? ` ${catalogJoin}` : '';
       if (estado === 'pendientes') filters.push('p.cantidad IS NULL');
       if (estado === 'contados') filters.push('p.cantidad IS NOT NULL');
-      if (estado === 'diferencias') filters.push('p.cantidad IS NOT NULL AND p.cantidad <> p.existencia');
+      if (estado === 'diferencias') filters.push(`p.cantidad IS NOT NULL AND p.cantidad <> ${stock}`);
       if (estado === 'reconteo') filters.push('p.reconteo_pendiente = 1');
       const where = filters.join(' AND ');
-      const [count] = await rows(pool, `SELECT COUNT(*) AS total FROM inventario_partidas p WHERE ${where}`, parameters);
-      const expected = user.rol === 'admin' ? ', p.existencia, p.cantidad - p.existencia AS diferencia' : '';
+      const [count] = await rows(pool, `SELECT COUNT(*) AS total FROM inventario_partidas p${estado === 'diferencias' ? joinCatalog : ''} WHERE ${where}`, parameters);
+      const expected = user.rol === 'admin' ? `, ${stock} AS existencia, p.cantidad - ${stock} AS diferencia` : '';
       const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad, p.observacion, p.version,
         p.reconteo_pendiente, p.reconteo_nota, p.contado_en, p.validado_por, p.cero_completado_por,
         COALESCE((SELECT m.cantidad_nueva FROM inventario_movimientos m WHERE m.partida_id = p.id AND m.tipo = 'conteo'
           AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL ORDER BY m.id LIMIT 1), p.cantidad) AS cantidad_inicial${expected},
         f.id AS foto_id, f.mime AS foto_mime, f.bytes AS foto_bytes, f.creado_en AS foto_creado_en
-        FROM inventario_partidas p LEFT JOIN inventario_fotografias f ON f.id = (SELECT MAX(fi.id) FROM inventario_fotografias fi WHERE fi.clave_sicar = p.clave_sicar)
+        FROM inventario_partidas p${joinCatalog} LEFT JOIN inventario_fotografias f ON f.id = (SELECT MAX(fi.id) FROM inventario_fotografias fi WHERE fi.clave_sicar = p.clave_sicar)
         WHERE ${where} ORDER BY ${orden === 'id' ? 'p.id' : 'p.reconteo_pendiente DESC, p.cantidad IS NOT NULL, p.contado_en, p.id'} LIMIT ? OFFSET ?`, [...parameters, pageLimit, pageOffset]);
       return {
         asignacion: assignmentFields(assignment), total: Number(count.total), puede_subir_fotos: user.rol === 'admin' || Boolean(Number(assignment.puede_subir_fotos)),
@@ -399,13 +406,15 @@ function createInventoryService({ pool = database } = {}) {
     async reviewCounts({ id, user }) {
       authorize(user, true);
       const inventoryId = positiveId(id);
-      const [inventory] = await rows(pool, 'SELECT id FROM inventarios WHERE id = ?', [inventoryId]);
+      const [inventory] = await rows(pool, 'SELECT id, estado FROM inventarios WHERE id = ?', [inventoryId]);
       if (!inventory) fail('La jornada de inventario no existe.', 404);
-      const movements = await rows(pool, `SELECT p.id, p.letra, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
+      const open = inventory.estado === 'abierto';
+      const stock = liveStock(open);
+      const movements = await rows(pool, `SELECT p.id, p.letra, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
         p.cantidad, p.observacion, p.version, p.reconteo_pendiente, p.reconteo_nota, p.validado_por, p.cero_completado_por,
         a.id AS asignacion_id, a.estado AS estado_asignacion, m.usuario_id, u.nombre, u.usuario,
         m.cantidad_nueva AS cantidad_conteo, m.creado_en AS contado_en
-        FROM inventario_partidas p JOIN inventario_movimientos m ON m.partida_id = p.id
+        FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_movimientos m ON m.partida_id = p.id
         LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
         LEFT JOIN usuarios u ON u.id = m.usuario_id
         WHERE p.inventario_id = ? AND m.tipo = 'conteo' AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL
@@ -562,10 +571,12 @@ function createInventoryService({ pool = database } = {}) {
       if (!['nuevo', 'total'].includes(tipo)) fail('Tipo de descarga inválido.');
       const [inventory] = await rows(pool, 'SELECT id, nombre, estado FROM inventarios WHERE id = ?', [inventoryId]);
       if (!inventory) fail('La jornada de inventario no existe.', 404);
-      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
-        p.cantidad, p.cantidad - p.existencia AS diferencia, u.nombre AS empleado, p.observacion, p.letra,
+      const open = inventory.estado === 'abierto';
+      const stock = liveStock(open);
+      const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
+        p.cantidad, p.cantidad - ${stock} AS diferencia, u.nombre AS empleado, p.observacion, p.letra,
         p.version, p.exportado_version, p.validado_por, p.cero_completado_por
-        FROM inventario_partidas p JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+        FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
         LEFT JOIN usuarios u ON u.id = a.usuario_id
         WHERE p.inventario_id = ? AND ${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
         ${tipo === 'nuevo' ? 'AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)' : ''}
@@ -605,9 +616,11 @@ function createInventoryService({ pool = database } = {}) {
       return transaction(async (connection) => {
         const [inventory] = await rows(connection, `SELECT id, nombre, estado FROM inventarios WHERE id = ?${tipo === 'nuevo' ? ' FOR UPDATE' : ''}`, [inventoryId]);
         if (!inventory) fail('La jornada de inventario no existe.', 404);
-        const products = await rows(connection, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.existencia,
-          p.cantidad, p.cantidad - p.existencia AS diferencia, u.nombre AS empleado, p.observacion, p.letra, p.version
-          FROM inventario_partidas p JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+        const open = inventory.estado === 'abierto';
+        const stock = liveStock(open);
+        const products = await rows(connection, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
+          p.cantidad, p.cantidad - ${stock} AS diferencia, u.nombre AS empleado, p.observacion, p.letra, p.version
+          FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
           LEFT JOIN usuarios u ON u.id = a.usuario_id
           WHERE p.inventario_id = ? AND ${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
           ${tipo === 'nuevo' ? 'AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)' : ''}
@@ -721,6 +734,9 @@ function createInventoryService({ pool = database } = {}) {
           FROM inventario_partidas p LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
           WHERE p.inventario_id = ? FOR UPDATE`, [inventoryId]);
         if (!Number(status.total) || Number(status.pendientes)) fail('Asigna y valida todos los productos antes de cerrar la jornada.', 409);
+        await rows(connection, `UPDATE inventario_partidas p
+          JOIN cat_productos c ON c.clave_sicar = p.clave_sicar COLLATE utf8mb4_general_ci
+          SET p.existencia = c.existencia WHERE p.inventario_id = ?`, [inventoryId]);
         await rows(connection, "UPDATE inventarios SET estado = 'cerrado', cerrado_en = CURRENT_TIMESTAMP(3) WHERE id = ?", [inventoryId]);
         return { id: inventoryId, estado: 'cerrado' };
       });

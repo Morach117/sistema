@@ -1,6 +1,6 @@
 # Inventario físico por letras
 
-El módulo utiliza las cuentas existentes y crea una copia de los productos de `cat_productos` al abrir cada jornada. La letra es la inicial de la descripción, sin espacios iniciales y en mayúsculas; las descripciones vacías se agrupan en `#`. Los conteos físicos permanecen separados de las existencias del catálogo.
+El módulo utiliza las cuentas existentes y crea una copia de los productos de `cat_productos` al abrir cada jornada. La letra es la inicial de la descripción, sin espacios iniciales y en mayúsculas; las descripciones vacías se agrupan en `#`. Los conteos físicos permanecen separados de las existencias del catálogo. Mientras la jornada siga abierta, la existencia de referencia («Sistema») que ve el administrador se actualiza automáticamente con el catálogo vigente cada vez que se importa un nuevo Excel SICAR; al cerrar la jornada se congela ese último valor.
 
 ## Preparar el trabajo
 

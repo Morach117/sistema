@@ -389,3 +389,20 @@ test('export preview returns validated and zero-completed items with breakdown w
   assert.equal(pool.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
   await assert.rejects(createInventoryService({ pool: database() }).previewExport({ id: 2, tipo: 'nuevo', user: employee }), { status: 403 });
 });
+
+test('open inventories compare against current cat_productos stock and freeze it on close', async () => {
+  const row = { ...item, descripcion: 'Bolígrafo', clave_sicar: '071641204331', existencia: '10.00', cantidad: '8.00', asignacion_id: 3, estado_asignacion: 'pendiente', usuario_id: 7, nombre: 'Ana', usuario: 'ana', cantidad_conteo: '8.00', contado_en: '2026-12-12' };
+  const openReview = database([[inventory], [row]]);
+  await createInventoryService({ pool: openReview }).reviewCounts({ id: 2, user: admin });
+  assert.match(openReview.calls[1][0], /LEFT JOIN cat_productos c/);
+  assert.match(openReview.calls[1][0], /COALESCE\(c\.existencia, p\.existencia\) AS existencia/);
+
+  const closedReview = database([[{ ...inventory, estado: 'cerrado' }], [row]]);
+  await createInventoryService({ pool: closedReview }).reviewCounts({ id: 2, user: admin });
+  assert.doesNotMatch(closedReview.calls[1][0], /LEFT JOIN cat_productos c/);
+
+  const closing = database([[inventory], [{ total: 1, pendientes: 0 }], { affectedRows: 1 }, { affectedRows: 1 }]);
+  const closed = await createInventoryService({ pool: closing }).close({ id: 2, user: admin });
+  assert.equal(closed.estado, 'cerrado');
+  assert.ok(closing.calls.some(([sql]) => sql.includes('UPDATE inventario_partidas p') && sql.includes('SET p.existencia = c.existencia')));
+});
