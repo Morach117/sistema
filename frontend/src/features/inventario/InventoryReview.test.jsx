@@ -184,19 +184,27 @@ it('lets the administrator modify a counted quantity directly in review while pr
   ])
 })
 
-it('moves validated products to the end of the employee list so the next pending product stays at the top', async () => {
+it('hides validated products inside a bottom collapsible section while validating and still lets the admin re-edit them', async () => {
   const validatedIds = new Set()
-  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method }) => {
+  const puts = []
+  let borradorCantidad = 5
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url, method, data }) => {
     if (method === 'post' && url.endsWith('/validar')) {
       validatedIds.add(Number(url.split('/').at(-2)))
       return { id: 3, version: 1, validado: true }
+    }
+    if (method === 'put') {
+      const payload = JSON.parse(data)
+      puts.push({ url, payload })
+      borradorCantidad = Number(payload.cantidad)
+      return { id: 4, cantidad: borradorCantidad, version: 2, validado: true }
     }
     return {
       usuarios: [{
         id: 10, nombre: 'María', total: 3,
         productos: [
           { id: 3, descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 8, version: 1, validado: validatedIds.has(3) },
-          { id: 4, descripcion: 'Borrador', cantidad: 5, cantidad_actual: 5, contado_por: 10, cantidad_inicial: 5, existencia: 5, diferencia: 0, asignacion_id: 8, version: 1, validado: true },
+          { id: 4, descripcion: 'Borrador', cantidad: 5, cantidad_actual: borradorCantidad, contado_por: 10, cantidad_inicial: 5, existencia: 5, diferencia: borradorCantidad - 5, asignacion_id: 8, version: 1, validado: true },
           { id: 5, descripcion: 'Cuaderno', cantidad: 8, cantidad_actual: 8, contado_por: 10, cantidad_inicial: 8, existencia: 8, diferencia: 0, asignacion_id: 8, version: 1, validado: validatedIds.has(5) },
         ],
       }],
@@ -204,12 +212,20 @@ it('moves validated products to the end of the employee list so the next pending
   })
 
   await screen.findByText('Abatelengua')
-  const order = () => screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)
-  expect(order()).toEqual(['Abatelengua', 'Cuaderno', 'Borrador'])
+  const visibleHeadings = () => screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)
+  expect(visibleHeadings()).toEqual(['Abatelengua', 'Cuaderno'])
+  expect(screen.getByText('Ya validados y atendidos (1)')).toBeVisible()
 
   fireEvent.click(screen.getByRole('button', { name: 'Validar conteo de Abatelengua' }))
-  await screen.findByRole('button', { name: 'Validar conteo de Cuaderno' })
-  await vi.waitFor(() => expect(order()).toEqual(['Cuaderno', 'Abatelengua', 'Borrador']))
+  await vi.waitFor(() => expect(visibleHeadings()).toEqual(['Cuaderno']))
+  expect(screen.getByText('Ya validados y atendidos (2)')).toBeVisible()
+
+  fireEvent.click(screen.getByText('Ya validados y atendidos (2)'))
+  expect(await screen.findByText('Borrador')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Modificar cantidad de Borrador' }))
+  fireEvent.change(screen.getByLabelText(/Nueva cantidad/), { target: { value: '7' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+  await vi.waitFor(() => expect(puts).toEqual([{ url: '/api/inventario/partidas/4', payload: { cantidad: '7', observacion: '', version: 1 } }]))
 })
 
 it('hides quantity modification when the inventory is closed', async () => {

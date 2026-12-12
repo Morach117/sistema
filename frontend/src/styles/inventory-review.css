@@ -295,6 +295,41 @@
   justify-self: start;
 }
 
+.inventory-review-done {
+  border: 1px solid hsl(var(--border));
+  border-radius: .625rem;
+  background: hsl(var(--muted) / .3);
+}
+
+.inventory-review-done > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  min-height: 2.75rem;
+  padding: .5rem .875rem;
+  font-size: .875rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+  list-style: none;
+  cursor: pointer;
+}
+
+.inventory-review-done > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inventory-review-done[open] > summary .inventory-review-chevron {
+  transform: rotate(180deg);
+}
+
+.inventory-review-done-body {
+  display: grid;
+  gap: .75rem;
+  padding: .75rem;
+  border-top: 1px solid hsl(var(--border));
+}
+
 .inventory-review-confirmed {
   padding: .75rem 1rem;
   border: 1px solid hsl(var(--success) / .35);

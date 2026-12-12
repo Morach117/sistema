@@ -257,7 +257,7 @@ function createInventoryService({ pool = database } = {}) {
       if (estado === 'diferencias' && user.rol !== 'admin') fail('Acceso denegado.', 403);
       const pageLimit = Number(limit);
       const pageOffset = Number(offset);
-      if (!/^\d+$/.test(String(limit)) || !Number.isInteger(pageLimit) || pageLimit < 1 || pageLimit > 100 ||
+      if (!/^\d+$/.test(String(limit)) || !Number.isInteger(pageLimit) || pageLimit < 1 || pageLimit > 500 ||
           !/^\d+$/.test(String(offset)) || !Number.isInteger(pageOffset) || pageOffset > 1000000) fail('Paginación fuera de rango.');
       const [assignment] = await rows(pool, `SELECT a.*, i.nombre AS inventario_nombre, i.estado AS inventario_estado, u.nombre AS empleado,
         EXISTS (SELECT 1 FROM inventario_foto_permisos fp WHERE fp.usuario_id = ? AND fp.permitido = 1) AS puede_subir_fotos,

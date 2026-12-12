@@ -76,3 +76,35 @@ it('puts all assignments in one list, marks recounts, and moves a confirmed coun
   expect(within(abaco).getByRole('button', { name: 'Modificar cantidad' })).toBeVisible()
   expect(within(abaco).getByText('31')).toBeVisible()
 })
+
+it('windows large letters so phones render 40 cards at a time while searching all products', async () => {
+  saveSession({ token: 'test', user })
+  const largeSummary = {
+    inventario: { id: 1, estado: 'abierto' },
+    letras: [{ asignacion_id: 5, letra: 'L', estado: 'pendiente', contados: 0, total: 55 }],
+  }
+  const items = Array.from({ length: 55 }, (_, index) => ({
+    id: index + 1,
+    descripcion: `Lapiz modelo ${index + 1}`,
+    clave_sicar: `L-${index + 1}`,
+    cantidad: null,
+    version: 0,
+  }))
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { data: { asignacion: largeSummary.letras[0], total: 55, productos: items } },
+  })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><InventoryEmployeeCount summary={largeSummary} user={user} /></QueryClientProvider>)
+
+  await screen.findByRole('article', { name: 'Lapiz modelo 1' })
+  expect(screen.getAllByRole('article')).toHaveLength(40)
+  expect(screen.getByRole('button', { name: 'Ver más en por contar (15 restantes)' })).toBeVisible()
+
+  fireEvent.change(screen.getByLabelText('Buscar productos del inventario'), { target: { value: 'modelo 55' } })
+  expect(screen.getByRole('article', { name: 'Lapiz modelo 55' })).toBeVisible()
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+
+  fireEvent.change(screen.getByLabelText('Buscar productos del inventario'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ver más en por contar (15 restantes)' }))
+  expect(screen.getAllByRole('article')).toHaveLength(55)
+})

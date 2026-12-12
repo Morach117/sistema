@@ -179,13 +179,17 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   )
 }
 
-function ReviewEmployee({ person, products, first, closed, onAction }) {
+function ReviewEmployee({ person, products, first, searching, closed, onAction }) {
   const [open, setOpen] = useState(first)
-  const [visible, setVisible] = useState(VISIBLE_PRODUCTS)
+  const [visibleActive, setVisibleActive] = useState(VISIBLE_PRODUCTS)
+  const [visibleDone, setVisibleDone] = useState(VISIBLE_PRODUCTS)
   const ordered = products
     .map((product, index) => ({ product, index, priority: reviewProductPriority(product, person.id) }))
     .sort((left, right) => left.priority - right.priority || left.index - right.index)
-    .map(({ product }) => product)
+  const activeProducts = ordered.filter(({ priority }) => priority < 2).map(({ product }) => product)
+  const doneProducts = ordered.filter(({ priority }) => priority === 2).map(({ product }) => product)
+  const [doneOpen, setDoneOpen] = useState(false)
+  const showDone = doneOpen || searching || activeProducts.length === 0
   return (
     <details className="inventory-review-employee" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
@@ -194,10 +198,26 @@ function ReviewEmployee({ person, products, first, closed, onAction }) {
         <ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" />
       </summary>
       {open && <div className="inventory-review-employee-body">
-        <ul className="inventory-review-products">
-          {ordered.slice(0, visible).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
-        </ul>
-        {visible < ordered.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({ordered.length - visible})</Button>}
+        {activeProducts.length > 0 && <>
+          <ul className="inventory-review-products">
+            {activeProducts.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+          </ul>
+          {visibleActive < activeProducts.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleActive((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({activeProducts.length - visibleActive})</Button>}
+        </>}
+        {doneProducts.length > 0 && (
+          <details className="inventory-review-done" open={showDone} onToggle={(event) => setDoneOpen(event.currentTarget.open)}>
+            <summary>
+              <span>Ya validados y atendidos ({doneProducts.length})</span>
+              <ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" />
+            </summary>
+            {showDone && <div className="inventory-review-done-body">
+              <ul className="inventory-review-products">
+                {doneProducts.slice(0, visibleDone).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+              </ul>
+              {visibleDone < doneProducts.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleDone((count) => count + VISIBLE_PRODUCTS)}>Ver más validados ({doneProducts.length - visibleDone})</Button>}
+            </div>}
+          </details>
+        )}
       </div>}
     </details>
   )
@@ -271,7 +291,7 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
       {people.length > 0 && <label className="inventory-review-search"><span>Buscar empleado o producto</span><span className="inventory-review-search-field"><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} /></span></label>}
       {review.data && !groups.length && <p className="inventory-empty">{query ? 'No encontramos empleados ni productos con esa búsqueda.' : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
       <div className="inventory-review-layout">
-        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${query}`} person={person} products={products} first={!!query || index === 0} closed={closed} onAction={onAction} />)}
+        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${query}`} person={person} products={products} first={!!query || index === 0} searching={!!query} closed={closed} onAction={onAction} />)}
       </div>
     </section>
   )

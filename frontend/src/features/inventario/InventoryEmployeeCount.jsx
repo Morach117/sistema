@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { Check, RefreshCw, RotateCcw, Search, Send, Undo2, WifiOff } from 'lucide-react'
 import api from '@/lib/api'
@@ -13,6 +13,8 @@ import { inventoryError, inventoryField } from './inventoryUtils'
 import '@/styles/inventario-employee.css'
 
 const completeKey = (userId, assignmentId) => ['inventario', 'productos-completos', userId, assignmentId]
+const VISIBLE_STEP = 40
+const INITIAL_VISIBLE = { recount: VISIBLE_STEP, pending: VISIBLE_STEP, saved: VISIBLE_STEP }
 const bucket = (product) => Number(product.reconteo_pendiente) === 1 ? 'recount' : product.cantidad == null ? 'pending' : 'saved'
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const countedTime = (product) => Date.parse(product.contado_en) || 0
@@ -53,6 +55,7 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
   const [message, setMessage] = useState('')
   const [undoError, setUndoError] = useState(null)
   const [cacheError, setCacheError] = useState(null)
+  const [visibleBySection, setVisibleBySection] = useState(INITIAL_VISIBLE)
   const nextCountHeading = useRef(null)
   const progressHeading = useRef(null)
   const letters = (summary.letras || []).filter((letter) => letter.asignacion_id)
@@ -61,10 +64,10 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
     queryKey: completeKey(user.id, assignmentId),
     queryFn: () => loadCompleteInventoryProducts(user.id, assignmentId, async (params) => {
       if (Number(readSession()?.user.id) !== Number(user.id)) throw { response: { status: 403 } }
-      return (await api.get(`/api/inventario/asignaciones/${assignmentId}/productos`, { params, timeout: 15_000 })).data.data
+      return (await api.get(`/api/inventario/asignaciones/${assignmentId}/productos`, { params, timeout: 30_000 })).data.data
     }, setCacheError),
-    retry: false, networkMode: 'always', staleTime: 15_000, refetchOnWindowFocus: !focused,
-    refetchInterval: focused ? false : 45_000,
+    retry: false, networkMode: 'always', staleTime: 60_000, refetchOnWindowFocus: !focused,
+    refetchInterval: focused ? false : 120_000,
   })) })
 
   const report = useCallback((id, next) => {
@@ -123,18 +126,21 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
   const canUndo = lastSaved?.movimientoId && !closed && accessible.some(({ letter, query }) =>
     letter.asignacion_id === lastSaved.assignmentId && query.data?.asignacion.estado === 'pendiente')
   const searchTerm = fold(search.trim())
-  const rows = accessible.flatMap(({ query, controls }) => (query.data?.productos || []).map((product) => ({ product, query, controls })))
-    .filter(({ product, controls }) => !searchTerm || focused?.id === product.id || controls?.autosave.entries[product.id] ||
-      [product.descripcion, product.codigo_barras, product.clave_sicar].some((value) => fold(value).includes(searchTerm)))
-  const groups = { recount: [], pending: [], saved: [] }
-  for (const row of rows) {
-    const group = focused?.id === row.product.id && focused.bucket !== 'saved' ? focused.bucket : bucket(row.product)
-    groups[group].push(row)
-  }
-  groups.recount.sort((a, b) => a.product.id - b.product.id)
-  groups.pending.sort((a, b) => a.product.id - b.product.id)
-  const savedTime = (product) => focused?.id === product.id ? focused.time : countedTime(product)
-  groups.saved.sort((a, b) => savedTime(a.product) - savedTime(b.product) || a.product.id - b.product.id)
+  const { rows, groups } = useMemo(() => {
+    const allRows = accessible.flatMap(({ query, controls: state }) => (query.data?.productos || []).map((product) => ({ product, query, controls: state })))
+      .filter(({ product, controls: state }) => !searchTerm || focused?.id === product.id || state?.autosave.entries[product.id] ||
+        [product.descripcion, product.codigo_barras, product.clave_sicar].some((value) => fold(value).includes(searchTerm)))
+    const grouped = { recount: [], pending: [], saved: [] }
+    for (const row of allRows) {
+      const group = focused?.id === row.product.id && focused.bucket !== 'saved' ? focused.bucket : bucket(row.product)
+      grouped[group].push(row)
+    }
+    grouped.recount.sort((a, b) => a.product.id - b.product.id)
+    grouped.pending.sort((a, b) => a.product.id - b.product.id)
+    const savedTime = (product) => focused?.id === product.id ? focused.time : countedTime(product)
+    grouped.saved.sort((a, b) => savedTime(a.product) - savedTime(b.product) || a.product.id - b.product.id)
+    return { rows: allRows, groups: grouped }
+  }, [accessible, focused, searchTerm])
 
   useEffect(() => { onPendingChange?.(busy) }, [busy, onPendingChange])
   useEffect(() => () => onPendingChange?.(false), [onPendingChange])
@@ -198,7 +204,7 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
     {active.length === 0 && <div className="inventory-empty"><h3 className="font-semibold">Aún no tienes productos asignados</h3><p className="mt-2 text-sm text-muted-foreground">Cuando el administrador te asigne productos, aparecerán aquí.</p></div>}
     {active.length > 0 && <>
       <div className="inventory-employee-tools">
-        <label><span className="sr-only">Buscar productos del inventario</span><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} placeholder="Buscar producto o código" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <label><span className="sr-only">Buscar productos del inventario</span><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} placeholder="Buscar producto o código" value={search} onChange={(event) => { setSearch(event.target.value); setVisibleBySection(INITIAL_VISIBLE) }} /></label>
         <Button type="button" variant="outline" className="gap-2" onClick={refresh} disabled={busy || fetching}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${fetching ? 'animate-spin' : ''}`} />Actualizar</Button>
       </div>
       {!closed && <p className="inventory-employee-help">La cantidad se guarda automáticamente. Si no hay piezas, escribe 0.</p>}
@@ -219,10 +225,23 @@ export default function InventoryEmployeeCount({ summary, user, onAction, onPend
         {canUndo && <Button type="button" variant="ghost" className="gap-2" disabled={pending > 0 || busy || offline} onClick={undo}><Undo2 aria-hidden="true" className="h-4 w-4" />Deshacer último guardado</Button>}
       </div>}
       {undoError && <p role="alert" className="text-sm text-destructive">{inventoryError(undoError)}</p>}
-      <div className="inventory-employee-products">{sections.flatMap(({ id, title, products, icon: Icon }) => products.length > 0 ? [
-        <h3 className={`inventory-employee-section inventory-employee-section-${id}`} key={id} ref={id === 'pending' || (id === 'recount' && !groups.pending.length) ? nextCountHeading : null} tabIndex={-1}>{Icon && <Icon aria-hidden="true" className="h-5 w-5" />}{title} <small>{products.length}</small></h3>,
-        ...products.map(productCard),
-      ] : [])}</div>
+      <div className="inventory-employee-products">{sections.flatMap(({ id, title, products, icon: Icon }) => {
+        if (!products.length) return []
+        const limit = visibleBySection[id] || VISIBLE_STEP
+        const shown = products.slice(0, limit)
+        const shownIds = new Set(shown.map(({ product }) => product.id))
+        for (const row of products.slice(limit)) {
+          if (focused?.id === row.product.id || row.controls?.autosave.entries[row.product.id]) {
+            if (!shownIds.has(row.product.id)) { shown.push(row); shownIds.add(row.product.id) }
+          }
+        }
+        const remaining = products.length - shown.length
+        return [
+          <h3 className={`inventory-employee-section inventory-employee-section-${id}`} key={id} ref={id === 'pending' || (id === 'recount' && !groups.pending.length) ? nextCountHeading : null} tabIndex={-1}>{Icon && <Icon aria-hidden="true" className="h-5 w-5" />}{title} <small>{products.length}</small></h3>,
+          ...shown.map(productCard),
+          ...(remaining > 0 ? [<Button key={`${id}-more`} type="button" variant="outline" className="inventory-employee-more" onClick={() => setVisibleBySection((current) => ({ ...current, [id]: (current[id] || VISIBLE_STEP) + VISIBLE_STEP }))}>Ver más en {title.toLowerCase()} ({remaining} restantes)</Button>] : []),
+        ]
+      })}</div>
       {!loading && !rows.length && !errors.length && <p className="inventory-empty text-sm text-muted-foreground">{searchTerm ? 'No encontramos productos con esa búsqueda.' : 'No hay productos para mostrar.'}</p>}
     </>}
   </section>

@@ -128,7 +128,7 @@ function InventoryWorkspace({ user, zeroPage }) {
             {view === 'asignar' && <InventoryLetters key={selectedId} summary={summary.data} />}
             {view === 'revision' && <InventoryReview key={selectedId} inventoryId={selectedId} summary={summary.data} onAction={setAction} onOpenAssignment={setAssignmentId} />}
             {view === 'fotografias' && <InventoryPhotos />}
-            {view === 'descargas' && <InventoryDownloads summary={summary.data} onDownload={download} downloading={downloading} disabled={capturePending} onAction={setAction} />}
+            {view === 'descargas' && <InventoryDownloads summary={summary.data} onDownload={download} downloading={downloading} disabled={capturePending} onAction={setAction} onChanged={() => client.invalidateQueries({ queryKey: ['inventario'] })} />}
           </>}
         </>}
         {isAdmin && summary.data && !zeroPage && <footer className="inventory-admin-footer"><Button type="button" variant="ghost" disabled={capturePending || !!downloading} onClick={() => setAction(closed ? { title: 'Reabrir jornada', description: 'Podrás corregir cantidades o pedir reconteos. Las cantidades que cambies deberán validarse de nuevo.', url: `/api/inventario/${selectedId}/reabrir`, payload: {}, submitLabel: 'Reabrir jornada' } : { title: 'Cerrar jornada de inventario', description: 'Todos los productos deben estar asignados y validados. Podrás consultar y descargar los resultados.', url: `/api/inventario/${selectedId}/cerrar`, payload: {}, submitLabel: 'Cerrar jornada' })}>{closed ? 'Reabrir jornada' : 'Cerrar jornada'}</Button></footer>}

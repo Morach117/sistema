@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Eye, EyeOff, Files, PackageCheck, RotateCcw, Search } from 'lucide-react'
+import { Check, Download, Eye, EyeOff, Files, PackageCheck, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { inventoryError, inventoryField, quantity } from './inventoryUtils'
@@ -11,7 +11,7 @@ const ORIGIN_LABELS = {
   letra_aprobada: 'Letra aprobada',
 }
 
-export default function InventoryDownloads({ summary, onDownload, downloading, disabled, onAction }) {
+export default function InventoryDownloads({ summary, onDownload, downloading, disabled, onAction, onChanged }) {
   const exports = summary.exportacion || { nuevos: 0, total: 0 }
   const inventoryId = summary?.inventario?.id
   const closed = summary?.inventario?.estado === 'cerrado'
@@ -23,6 +23,10 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
   const [originFilter, setOriginFilter] = useState('todos')
   const [visible, setVisible] = useState(VISIBLE_ROWS)
   const [reloadTick, setReloadTick] = useState(0)
+  const [editingItemId, setEditingItemId] = useState(null)
+  const [draftQuantity, setDraftQuantity] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState(null)
 
   useEffect(() => {
     if (!previewType || !inventoryId) {
@@ -55,7 +59,51 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
     setSearch('')
     setOriginFilter('todos')
     setVisible(VISIBLE_ROWS)
+    setEditingItemId(null)
+    setEditError(null)
     setPreviewType((current) => (current === type ? null : type))
+  }
+
+  function startEdit(item) {
+    setEditingItemId(item.id)
+    setDraftQuantity(item.cantidad == null ? '' : String(item.cantidad))
+    setEditError(null)
+  }
+
+  function cancelEdit() {
+    if (savingEdit) return
+    setEditingItemId(null)
+    setEditError(null)
+  }
+
+  async function saveEdit(event, item) {
+    event.preventDefault()
+    if (savingEdit) return
+    const normalized = draftQuantity.trim().replace(',', '.')
+    if (!/^\d+(\.\d{1,2})?$/.test(normalized) || Number(normalized) > 99999999.99) {
+      setEditError('Ingresa una cantidad de 0 a 99999999.99, con máximo dos decimales.')
+      return
+    }
+    setSavingEdit(true)
+    setEditError(null)
+    try {
+      await api.put(`/api/inventario/partidas/${item.id}`, {
+        cantidad: normalized,
+        observacion: item.observacion ?? '',
+        version: item.version,
+      }, { timeout: 15_000 })
+      setEditingItemId(null)
+      setReloadTick((value) => value + 1)
+      onChanged?.()
+    } catch (failure) {
+      setEditError(inventoryError(failure))
+      if (failure.response?.status === 409) {
+        setReloadTick((value) => value + 1)
+        onChanged?.()
+      }
+    } finally {
+      setSavingEdit(false)
+    }
   }
 
   const allItems = previewData?.productos || []
@@ -125,24 +173,43 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
         </div>}
         {!filteredItems.length && <p className="inventory-empty text-sm text-muted-foreground">{allItems.length ? 'No hay productos que coincidan con ese filtro.' : 'Todavía no hay productos en esta descarga.'}</p>}
         {filteredItems.length > 0 && <ul className="inventory-export-preview-list">
-          {filteredItems.slice(0, visible).map((item) => <li key={item.id} className="inventory-export-preview-item">
-            <div className="inventory-export-preview-name">
-              <h4>{item.descripcion}</h4>
-              <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}{item.empleado ? ` · ${item.empleado}` : ''}</p>
-              <div className="inventory-export-preview-badges">
-                <span className="inventory-status">{ORIGIN_LABELS[item.origen] || item.origen}</span>
-                {previewType === 'total' && <span className={`inventory-status ${item.descargado ? '' : 'inventory-status-aprobada'}`}>{item.descargado ? 'Ya descargado' : 'En lote nuevo'}</span>}
+          {filteredItems.slice(0, visible).map((item) => {
+            const isEditing = editingItemId === item.id
+            return <li key={item.id} className="inventory-export-preview-item">
+              <div className="inventory-export-preview-name">
+                <h4>{item.descripcion}</h4>
+                <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}{item.empleado ? ` · ${item.empleado}` : ''}</p>
+                <div className="inventory-export-preview-badges">
+                  <span className="inventory-status">{ORIGIN_LABELS[item.origen] || item.origen}</span>
+                  {previewType === 'total' && <span className={`inventory-status ${item.descargado ? '' : 'inventory-status-aprobada'}`}>{item.descargado ? 'Ya descargado' : 'En lote nuevo'}</span>}
+                </div>
               </div>
-            </div>
-            <dl className="inventory-export-preview-quantities">
-              <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
-              <div><dt>Sistema</dt><dd>{quantity(item.existencia)}</dd></div>
-              <div><dt>Diferencia</dt><dd className={Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{`${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
-            </dl>
-            {!closed && onAction && item.version != null && <Button type="button" variant="outline" className="gap-2" disabled={disabled || !!downloading} aria-label={`Pedir otro conteo de ${item.descripcion}`} onClick={() => requestRecount(item)}>
-              <RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo
-            </Button>}
-          </li>)}
+              <dl className="inventory-export-preview-quantities">
+                <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
+                <div><dt>Sistema</dt><dd>{quantity(item.existencia)}</dd></div>
+                <div><dt>Diferencia</dt><dd className={Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{`${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+              </dl>
+              {!closed && !isEditing && item.version != null && <div className="inventory-export-item-actions">
+                <Button type="button" variant="outline" className="gap-2" disabled={disabled || !!downloading || savingEdit} aria-label={`Modificar cantidad de ${item.descripcion}`} onClick={() => startEdit(item)}>
+                  <Pencil aria-hidden="true" className="h-4 w-4" />Modificar cantidad
+                </Button>
+                {onAction && <Button type="button" variant="outline" className="gap-2" disabled={disabled || !!downloading || savingEdit} aria-label={`Pedir otro conteo de ${item.descripcion}`} onClick={() => requestRecount(item)}>
+                  <RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo
+                </Button>}
+              </div>}
+              {isEditing && <form className="inventory-export-edit-form" onSubmit={(event) => saveEdit(event, item)} onKeyDown={(event) => { if (event.key === 'Escape') cancelEdit() }}>
+                <label className="inventory-export-edit-field">
+                  <span>Nueva cantidad <span className="sr-only">de {item.descripcion}</span></span>
+                  <input autoFocus type="text" inputMode="decimal" autoComplete="off" maxLength={12} placeholder="0" className={inventoryField} value={draftQuantity} onChange={(event) => { setDraftQuantity(event.target.value); setEditError(null) }} disabled={savingEdit} />
+                </label>
+                <div className="inventory-export-item-actions">
+                  <Button type="submit" className="gap-2" disabled={savingEdit}><Check aria-hidden="true" className="h-4 w-4" />{savingEdit ? 'Guardando…' : 'Guardar cantidad'}</Button>
+                  <Button type="button" variant="outline" className="gap-2" disabled={savingEdit} onClick={cancelEdit}><X aria-hidden="true" className="h-4 w-4" />Cancelar</Button>
+                </div>
+                {editError && <p role="alert" className="w-full text-sm text-destructive">{editError}</p>}
+              </form>}
+            </li>
+          })}
         </ul>}
         {visible < filteredItems.length && <Button type="button" variant="outline" className="justify-self-start" onClick={() => setVisible((count) => count + VISIBLE_ROWS)}>Ver más productos ({filteredItems.length - visible})</Button>}
       </>}

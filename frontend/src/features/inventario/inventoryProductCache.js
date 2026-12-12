@@ -34,7 +34,7 @@ export async function preloadInventoryProducts(userId, assignmentId, loader, onP
     const productos = []
     let data
     do {
-      data = await loader({ search: '', estado: 'todos', orden: 'id', limit: 100, offset: productos.length })
+      data = await loader({ search: '', estado: 'todos', orden: 'id', limit: 500, offset: productos.length })
       if (data.total > productos.length && !data.productos.length) throw new Error('No se pudo completar la lista sin conexión. Actualiza la letra e intenta de nuevo.')
       productos.push(...data.productos)
       onProgress?.(productos.length, Number(data.total))

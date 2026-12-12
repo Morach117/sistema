@@ -33,6 +33,7 @@
 .inventory-saved-summary > div { min-width: 0; }
 .inventory-compact-photo button[aria-expanded] { padding-left: 0; }
 .inventory-send-count { justify-self: start; }
+.inventory-employee-more { grid-column: 1 / -1; justify-self: start; }
 .inventory-employee-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; color: hsl(var(--muted-foreground)); font-size: .875rem; }
 @media (min-width: 900px) { .inventory-employee-products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 479px) {
