@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCheck, ChevronDown, Pencil, RotateCcw, Search, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, Clock, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { inventoryError, inventoryField, inventoryStates, quantity } from './inventoryUtils'
+import { formatInventoryDateTime, inventoryError, inventoryField, inventoryStates, quantity } from './inventoryUtils'
 import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
 
@@ -62,6 +62,8 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   const history = product.conteos || []
   const showFirstCount = product.cantidad_inicial != null && (recount || history.length > 1 || product.cantidad_inicial !== product.cantidad_actual)
   const status = recount ? 'Por volver a contar' : difference ? 'Con diferencia' : null
+  const countedAt = formatInventoryDateTime(product.contado_en || history[history.length - 1]?.contado_en)
+  const verifiedAt = formatInventoryDateTime(product.verificado_en)
 
   const saveQuantity = useMutation({
     mutationFn: async ({ cantidad, version }) => (await api.put(`/api/inventario/partidas/${product.id}`, {
@@ -152,6 +154,10 @@ function ReviewProduct({ product, personId, closed, onAction }) {
       <div className="inventory-review-product-name">
         <h3 ref={heading} tabIndex={-1} aria-describedby={validated ? validationId : undefined}>{product.descripcion}</h3>
         <p>{product.codigo_barras || product.clave_sicar}</p>
+        <div className="inventory-review-timestamps">
+          <span><Clock aria-hidden="true" className="h-3.5 w-3.5" /><strong>Contado:</strong> {countedAt || 'Sin registro'}</span>
+          <span><Check aria-hidden="true" className="h-3.5 w-3.5" /><strong>Verificado:</strong> {validated ? (verifiedAt || 'Sin registro de hora') : 'Pendiente'}{validated && product.verificado_por ? ` (${product.verificado_por})` : ''}</span>
+        </div>
         {(status || validated) && <div className="inventory-review-badges">
           {status && <span className="inventory-review-badge">{status}</span>}
           {validated && <span id={validationId} className="inventory-review-badge is-confirmed">{product.cero_completado ? 'Cero completado' : 'Conteo validado'}</span>}
@@ -194,7 +200,10 @@ function ReviewProduct({ product, personId, closed, onAction }) {
       {history.length > 1 && (
         <details className="inventory-review-history">
           <summary>Conteos de esta persona ({history.length})</summary>
-          <ol>{history.map((count, index) => <li key={`${count.contado_en}-${index}`}>{quantity(count.cantidad)}</li>)}</ol>
+          <ol>{history.map((count, index) => {
+            const countTime = formatInventoryDateTime(count.contado_en)
+            return <li key={`${count.contado_en}-${index}`}>{quantity(count.cantidad)}{countTime ? ` (${countTime})` : ''}</li>
+          })}</ol>
         </details>
       )}
     </li>

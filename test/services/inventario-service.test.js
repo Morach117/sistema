@@ -102,9 +102,12 @@ test('review attributes saved counts to their actual users and keeps the first c
   assert.equal(result.usuarios[0].productos[0].contado_por, null);
   assert.match(pool.calls[1][0], /m\.deshecho = 0/);
 
-  const updated = [first, second, third].map((row) => ({ ...row, cantidad: '7.00', reconteo_pendiente: 0, validado_por: admin.id }));
+  const updated = [first, second, third].map((row) => ({ ...row, cantidad: '7.00', reconteo_pendiente: 0, validado_por: admin.id, verificado_en: new Date('2026-12-16T18:00:00.000Z'), verificado_por: 'Administrador' }));
   const active = await createInventoryService({ pool: database([[inventory], updated]) }).reviewCounts({ id: 2, user: admin });
-  assert.deepEqual(active.usuarios.map(({ productos: [product] }) => [product.contado_por, product.validado]), [[7, true], [7, true]]);
+  assert.deepEqual(active.usuarios.map(({ productos: [product] }) => [product.contado_por, product.validado, product.verificado_en, product.verificado_por]), [
+    [7, true, '2026-12-16T18:00:00.000Z', 'Administrador'],
+    [7, true, '2026-12-16T18:00:00.000Z', 'Administrador'],
+  ]);
 });
 
 test('completes all unresolved zeros in the open inventory in a single update', async () => {

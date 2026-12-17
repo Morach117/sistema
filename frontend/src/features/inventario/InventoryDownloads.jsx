@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Clock, Download, Eye, EyeOff, Files, History, PackageCheck, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { inventoryError, inventoryField, quantity } from './inventoryUtils'
+import { formatInventoryDateTime, inventoryError, inventoryField, quantity } from './inventoryUtils'
 
 const VISIBLE_ROWS = 30
 const ORIGIN_LABELS = {
@@ -10,24 +10,10 @@ const ORIGIN_LABELS = {
   cero_completado: 'Cero completado',
   letra_aprobada: 'Letra aprobada',
 }
-const dateTimeFormatter = new Intl.DateTimeFormat('es-MX', {
-  day: '2-digit',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: true,
-})
-
-function formatDateTime(value) {
-  if (!value) return null
-  const normalized = value instanceof Date ? value : new Date(String(value).includes('T') ? value : String(value).replace(' ', 'T'))
-  if (Number.isNaN(normalized.getTime())) return null
-  return dateTimeFormatter.format(normalized)
-}
 
 function ProductTimestamps({ item }) {
-  const countedAt = formatDateTime(item.contado_en)
-  const verifiedAt = formatDateTime(item.verificado_en)
+  const countedAt = formatInventoryDateTime(item.contado_en)
+  const verifiedAt = formatInventoryDateTime(item.verificado_en)
   return (
     <div className="inventory-export-timestamps">
       <span>
@@ -337,7 +323,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
           return <li key={batch.lote_id} className="inventory-export-history-item">
             <div className="inventory-export-history-row">
               <div className="inventory-export-history-meta">
-                <h4>Lote #{batch.numero} · {formatDateTime(batch.descargado_en) || 'Sin fecha'}</h4>
+                <h4>Lote #{batch.numero} · {formatInventoryDateTime(batch.descargado_en) || 'Sin fecha'}</h4>
                 <p>
                   {batch.total} {batch.total === 1 ? 'producto' : 'productos'}
                   {batch.letras?.length ? ` · Letras: ${batch.letras.join(', ')}` : ''}

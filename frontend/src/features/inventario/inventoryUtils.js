@@ -6,3 +6,16 @@ export function inventoryError(error) {
 export function quantity(value) {
   return value === null || value === undefined ? 'Sin contar' : Number(value).toLocaleString('es-MX', { maximumFractionDigits: 2 })
 }
+const inventoryDateTimeFormatter = new Intl.DateTimeFormat('es-MX', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true,
+})
+export function formatInventoryDateTime(value) {
+  if (!value) return null
+  const normalized = value instanceof Date ? value : new Date(String(value).includes('T') ? value : String(value).replace(' ', 'T'))
+  if (Number.isNaN(normalized.getTime())) return null
+  return inventoryDateTimeFormatter.format(normalized)
+}

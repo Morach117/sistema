@@ -236,9 +236,9 @@ it('sorts review products alphabetically and lets the admin filter by letter but
         productos: [
           { id: 30, letra: 'Z', descripcion: 'Zacate', cantidad: 4, cantidad_actual: 4, contado_por: 10, cantidad_inicial: 4, existencia: 4, diferencia: 0, asignacion_id: 9, version: 1, validado: false },
           { id: 10, letra: 'C', descripcion: 'Cuaderno profesional', cantidad: 3, cantidad_actual: 3, contado_por: 10, cantidad_inicial: 3, existencia: 5, diferencia: -2, asignacion_id: 8, version: 1, validado: false },
-          { id: 25, letra: 'A', descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false },
-          { id: 28, letra: 'A', descripcion: 'Ábaco chico', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false },
-          { id: 12, letra: 'A', descripcion: 'Acuarela escolar', cantidad: 1, cantidad_actual: 1, contado_por: 10, cantidad_inicial: 1, existencia: 1, diferencia: 0, asignacion_id: 7, version: 1, validado: true },
+          { id: 25, letra: 'A', descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false, contado_en: '2026-12-16T15:10:00.000Z', verificado_en: null, verificado_por: null },
+          { id: 28, letra: 'A', descripcion: 'Ábaco chico', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: false, contado_en: '2026-12-16T15:15:00.000Z', verificado_en: null, verificado_por: null },
+          { id: 12, letra: 'A', descripcion: 'Acuarela escolar', cantidad: 1, cantidad_actual: 1, contado_por: 10, cantidad_inicial: 1, existencia: 1, diferencia: 0, asignacion_id: 7, version: 1, validado: true, contado_en: '2026-12-16T15:00:00.000Z', verificado_en: '2026-12-16T16:20:00.000Z', verificado_por: 'Admin' },
         ],
       },
       {
@@ -268,8 +268,11 @@ it('sorts review products alphabetically and lets the admin filter by letter but
 
   fireEvent.click(within(letterNav).getByRole('button', { name: /Letra A/ }))
   expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua'])
+  expect(screen.getAllByText('Contado:').length).toBeGreaterThanOrEqual(2)
+  expect(screen.getAllByText(/Pendiente/).length).toBeGreaterThanOrEqual(2)
   fireEvent.click(screen.getByText('Ya validados y atendidos (1)'))
   expect(await screen.findByText('Acuarela escolar')).toBeVisible()
+  expect(screen.getByText(/\(Admin\)/)).toBeVisible()
   expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua', 'Acuarela escolar'])
 
   fireEvent.click(within(letterNav).getByRole('button', { name: /Todas/ }))

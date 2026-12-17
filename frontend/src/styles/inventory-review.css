@@ -186,6 +186,26 @@
   font-size: .8125rem;
 }
 
+.inventory-review-timestamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .875rem;
+  margin-top: .375rem;
+  color: hsl(var(--muted-foreground));
+  font-size: .8125rem;
+}
+
+.inventory-review-timestamps > span {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+}
+
+.inventory-review-timestamps strong {
+  color: hsl(var(--foreground));
+  font-weight: 600;
+}
+
 .inventory-review-badges {
   display: flex;
   flex-wrap: wrap;

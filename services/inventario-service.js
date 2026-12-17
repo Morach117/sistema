@@ -453,10 +453,14 @@ function createInventoryService({ pool = database } = {}) {
       const movements = await rows(pool, `SELECT p.id, p.letra, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
         p.cantidad, p.observacion, p.version, p.reconteo_pendiente, p.reconteo_nota, p.validado_por, p.cero_completado_por,
         a.id AS asignacion_id, a.estado AS estado_asignacion, m.usuario_id, u.nombre, u.usuario,
-        m.cantidad_nueva AS cantidad_conteo, m.creado_en AS contado_en
+        m.cantidad_nueva AS cantidad_conteo, m.creado_en AS contado_en,
+        ${verifiedAtSql} AS verificado_en, ${verifiedBySql} AS verificado_por
         FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_movimientos m ON m.partida_id = p.id
         LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
         LEFT JOIN usuarios u ON u.id = m.usuario_id
+        LEFT JOIN usuarios uv ON uv.id = p.validado_por
+        LEFT JOIN usuarios uz ON uz.id = p.cero_completado_por
+        LEFT JOIN usuarios ur ON ur.id = a.revisado_por
         WHERE p.inventario_id = ? AND m.tipo = 'conteo' AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL
         ORDER BY p.descripcion, p.id, m.id`, [inventoryId]);
       const users = new Map();
@@ -484,12 +488,16 @@ function createInventoryService({ pool = database } = {}) {
             observacion: row.observacion || '',
             reconteo_pendiente: recount, reconteo_nota: row.reconteo_nota, estado_asignacion: row.estado_asignacion,
             validado: validated, cero_completado: validated && currentQuantity === 0,
+            contado_en: serializeTimestamp(row.contado_en),
+            verificado_en: validated ? serializeTimestamp(row.verificado_en) : null,
+            verificado_por: validated ? (row.verificado_por ?? null) : null,
             conteos: [],
           });
         }
         const product = products.get(productId);
         product.cantidad = count;
-        product.conteos.push({ cantidad: count, contado_en: row.contado_en });
+        product.contado_en = serializeTimestamp(row.contado_en);
+        product.conteos.push({ cantidad: count, contado_en: serializeTimestamp(row.contado_en) });
       }
       return { usuarios: [...users.values()].map(({ productos, ...person }) => ({
         ...person, total: productos.size, productos: [...productos.values()].map((product) => ({
