@@ -43,16 +43,18 @@ test('photo upload checks current database permission and assigned ownership', a
   await assert.rejects(createInventoryService({ pool: foreign }).savePhoto({ id: 4, file: { mimetype: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex') }, user }), { status: 403 });
 });
 
-test('new export marks only the selected approved versions and total export does not mark anything', async () => {
-  const product = { ...item, cantidad: 0, existencia: 1, diferencia: -1, version: 2 };
-  const pool = database([[{ id: 2, nombre: 'Jornada' }], [product], { affectedRows: 1 }]);
+test('new export marks only the selected approved versions, logs batch history, and total export does not mark anything', async () => {
+  const product = { ...item, cantidad: 0, existencia: 1, diferencia: -1, version: 2, validado_por: 1, contado_en: '2026-12-16T14:00:00.000Z', verificado_en: '2026-12-16T15:00:00.000Z', verificado_por: 'Admin', empleado: 'María' };
+  const pool = database([[{ id: 2, nombre: 'Jornada' }], [product], { affectedRows: 1 }, { affectedRows: 1 }]);
   const result = await createInventoryService({ pool }).exportRows({ id: 2, tipo: 'nuevo', user: admin });
   assert.equal(result.productos[0].cantidad, 0);
+  assert.match(result.lote_id, /^[a-f0-9-]{36}$/);
   assert.match(pool.calls[1][0], /exportado_version/);
   assert.ok(pool.calls.some(([sql]) => sql.startsWith('UPDATE inventario_partidas SET exportado_version')));
+  assert.ok(pool.calls.some(([sql]) => sql.includes('INSERT INTO inventario_movimientos') && sql.includes("'descarga_lote'")));
   const total = database([[{ id: 2, nombre: 'Jornada' }], [product]]);
   await createInventoryService({ pool: total }).exportRows({ id: 2, tipo: 'total', user: admin });
-  assert.equal(total.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
+  assert.equal(total.calls.some(([sql]) => sql.startsWith('UPDATE') || sql.startsWith('INSERT')), false);
 });
 
 test('photo storage is durable, linked to the catalog key, and replays upload retries without extra binaries', async () => {

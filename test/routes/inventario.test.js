@@ -168,6 +168,37 @@ test('downloads a genuine XLSX from authorized database rows with numeric counts
   assert.deepEqual(XLSX.utils.sheet_to_json(workbook.Sheets['Inventario Completo']), [{ Codigo: '001234', Existencia: 0 }]);
 });
 
+test('export history and historical batch download routes are admin-only', async () => {
+  const XLSX = require('xlsx');
+  const loteId = '11111111-1111-4111-8111-111111111111';
+  let historyInput;
+  let batchInput;
+  const app = build({
+    async exportHistory(value) { historyInput = value; return { inventario: { id: 1 }, lotes: [] }; },
+    async exportBatchRows(value) {
+      batchInput = value;
+      return {
+        inventario: { id: 1, nombre: 'Jornada' },
+        lote_id: loteId,
+        productos: [{ id: 3, clave_sicar: 'C-1', codigo_barras: '001234', descripcion: 'Cuaderno', letra: 'C', existencia: 5, cantidad: 4, diferencia: -1, empleado: 'Ana', observacion: '' }],
+      };
+    },
+  });
+  await request(app).get('/api/inventario/1/exportar/historial').set('Authorization', `Bearer ${token()}`).expect(403);
+  await request(app).get(`/api/inventario/1/exportar/historial/${loteId}`).set('Authorization', `Bearer ${token()}`).expect(403);
+  const hist = await request(app).get('/api/inventario/1/exportar/historial').set('Authorization', `Bearer ${token('admin', [])}`).expect(200);
+  assert.equal(historyInput.id, '1');
+  assert.deepEqual(hist.body.data.lotes, []);
+  const file = await request(app).get(`/api/inventario/1/exportar/historial/${loteId}`)
+    .set('Authorization', `Bearer ${token('admin', [])}`).buffer(true)
+    .parse((res, done) => { const chunks = []; res.on('data', (chunk) => chunks.push(chunk)); res.on('end', () => done(null, Buffer.concat(chunks))); });
+  assert.equal(file.status, 200);
+  assert.equal(batchInput.loteId, loteId);
+  assert.match(file.headers['content-disposition'], /inventario-1-lote-11111111\.xlsx/);
+  const workbook = XLSX.read(file.body, { type: 'buffer' });
+  assert.deepEqual(XLSX.utils.sheet_to_json(workbook.Sheets['Inventario Completo']), [{ Codigo: '001234', Existencia: 4 }]);
+});
+
 test('photo permission and gallery routes are admin-only and ignore spoofed authors', async () => {
   const calls = [];
   const app = build({ async photoPermissions(input) { calls.push(input); return []; }, async setPhotoPermission(input) { calls.push(input); return {}; }, async photos(input) { calls.push(input); return { total: 0, productos: [] }; } });

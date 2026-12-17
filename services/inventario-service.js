@@ -1,5 +1,5 @@
 const database = require('../config/database');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { validateProductPhoto } = require('./inventario-photo-validation');
 const { rollbackTransaction, releaseConnection } = require('../middleware/errors');
 const PHOTO_INLINE_BYTES = 512 * 1024;
@@ -59,6 +59,46 @@ const approvedItem = "(a.estado = 'aprobada' OR p.validado_por IS NOT NULL OR p.
 const catalogJoin = 'LEFT JOIN cat_productos c ON c.clave_sicar = p.clave_sicar COLLATE utf8mb4_general_ci';
 const liveStock = (open) => (open ? 'COALESCE(c.existencia, p.existencia)' : 'p.existencia');
 const warehouseTables = ['bodega_inventario', 'bodega_movimientos'];
+const BATCH_HISTORY_CHUNK = 200;
+const verifiedAtSql = `COALESCE(
+  (SELECT mv.creado_en FROM inventario_movimientos mv
+    WHERE mv.partida_id = p.id AND mv.tipo = 'validacion' AND mv.deshecho = 0 AND mv.version_despues = p.version
+    ORDER BY mv.id DESC LIMIT 1),
+  CASE
+    WHEN p.validado_por IS NOT NULL AND p.validado_por = p.contado_por THEN p.contado_en
+    WHEN a.estado = 'aprobada' THEN a.revisado_en
+    ELSE NULL
+  END
+)`;
+const countedBySql = 'COALESCE(uc.nombre, u.nombre)';
+const verifiedBySql = 'COALESCE(uv.nombre, uz.nombre, ur.nombre)';
+const exportUserJoins = `LEFT JOIN usuarios u ON u.id = a.usuario_id
+  LEFT JOIN usuarios uc ON uc.id = p.contado_por
+  LEFT JOIN usuarios uv ON uv.id = p.validado_por
+  LEFT JOIN usuarios uz ON uz.id = p.cero_completado_por
+  LEFT JOIN usuarios ur ON ur.id = a.revisado_por`;
+
+function approvalOrigin(row) {
+  if (row.validado_por != null) return 'validado';
+  if (row.cero_completado_por != null) return 'cero_completado';
+  return 'letra_aprobada';
+}
+
+function serializeTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  return String(value);
+}
+
+function parseBatchMeta(raw) {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 function countValidated(item, assignmentState) {
   return item.cantidad !== null && !Number(item.reconteo_pendiente || 0) &&
@@ -468,6 +508,13 @@ function createInventoryService({ pool = database } = {}) {
         if (item.cantidad === null || Number(item.reconteo_pendiente)) fail('El producto necesita un conteo vigente antes de validar.', 409);
         if (!countValidated(item, assignment.estado)) {
           await rows(connection, 'UPDATE inventario_partidas SET validado_por = ? WHERE id = ?', [user.id, itemId]);
+          await recordMovement(connection, item, {
+            user,
+            quantity: Number(item.cantidad),
+            note: item.observacion || '',
+            version: item.version,
+            tipo: 'validacion',
+          });
         }
         return { id: itemId, version, validado: true };
       });
@@ -478,6 +525,15 @@ function createInventoryService({ pool = database } = {}) {
       const inventoryId = positiveId(id);
       return transaction(async (connection) => {
         await lockInventory(connection, inventoryId);
+        await rows(connection, `INSERT INTO inventario_movimientos
+          (partida_id, usuario_id, cantidad_anterior, cantidad_nueva, observacion_anterior, observacion_nueva,
+           version_despues, tipo, reconteo_anterior, reconteo_nota_anterior, creado_en)
+          SELECT p.id, ?, p.cantidad, p.cantidad, p.observacion, p.observacion,
+           p.version, 'validacion', p.reconteo_pendiente, p.reconteo_nota, CURRENT_TIMESTAMP(3)
+          FROM inventario_partidas p
+          JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+          WHERE p.inventario_id = ? AND p.cantidad = 0 AND p.reconteo_pendiente = 0
+            AND NOT ${approvedItem}`, [user.id, inventoryId]);
         const result = await rows(connection, `UPDATE inventario_partidas p
           JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
           SET p.cero_completado_por = ?
@@ -574,19 +630,16 @@ function createInventoryService({ pool = database } = {}) {
       const open = inventory.estado === 'abierto';
       const stock = liveStock(open);
       const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
-        p.cantidad, p.cantidad - ${stock} AS diferencia, u.nombre AS empleado, p.observacion, p.letra,
-        p.version, p.exportado_version, p.validado_por, p.cero_completado_por
+        p.cantidad, p.cantidad - ${stock} AS diferencia, ${countedBySql} AS empleado, p.observacion, p.letra,
+        p.version, p.exportado_version, p.validado_por, p.cero_completado_por,
+        p.contado_en, ${verifiedAtSql} AS verificado_en, ${verifiedBySql} AS verificado_por
         FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
-        LEFT JOIN usuarios u ON u.id = a.usuario_id
+        ${exportUserJoins}
         WHERE p.inventario_id = ? AND ${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
         ${tipo === 'nuevo' ? 'AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)' : ''}
         ORDER BY p.letra, p.descripcion, p.id`, [inventoryId]);
       const items = products.map((row) => {
-        const origen = row.validado_por != null
-          ? 'validado'
-          : row.cero_completado_por != null
-            ? 'cero_completado'
-            : 'letra_aprobada';
+        const origen = approvalOrigin(row);
         const descargado = row.exportado_version !== null && Number(row.exportado_version) === Number(row.version);
         return {
           ...numberFields(row, ['id', 'version', 'existencia', 'cantidad', 'diferencia']),
@@ -598,6 +651,9 @@ function createInventoryService({ pool = database } = {}) {
           letra: row.letra,
           origen,
           descargado,
+          contado_en: serializeTimestamp(row.contado_en),
+          verificado_en: serializeTimestamp(row.verificado_en),
+          verificado_por: row.verificado_por ?? null,
         };
       });
       const resumen = {
@@ -619,19 +675,161 @@ function createInventoryService({ pool = database } = {}) {
         const open = inventory.estado === 'abierto';
         const stock = liveStock(open);
         const products = await rows(connection, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, ${stock} AS existencia,
-          p.cantidad, p.cantidad - ${stock} AS diferencia, u.nombre AS empleado, p.observacion, p.letra, p.version
+          p.cantidad, p.cantidad - ${stock} AS diferencia, ${countedBySql} AS empleado, p.observacion, p.letra, p.version,
+          p.validado_por, p.cero_completado_por, p.contado_en, ${verifiedAtSql} AS verificado_en, ${verifiedBySql} AS verificado_por
           FROM inventario_partidas p${open ? ` ${catalogJoin}` : ''} JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
-          LEFT JOIN usuarios u ON u.id = a.usuario_id
+          ${exportUserJoins}
           WHERE p.inventario_id = ? AND ${approvedItem} AND p.cantidad IS NOT NULL AND p.reconteo_pendiente = 0
           ${tipo === 'nuevo' ? 'AND (p.exportado_version IS NULL OR p.exportado_version <> p.version)' : ''}
           ORDER BY p.letra, p.descripcion, p.id`, [inventoryId]);
         if (!products.length) fail('Todavía no hay productos aprobados para exportar.', 409);
+        let batchId = null;
         if (tipo === 'nuevo') {
           await rows(connection, `UPDATE inventario_partidas SET exportado_version = version WHERE inventario_id = ?
             AND id IN (${products.map(() => '?').join(',')})`, [inventoryId, ...products.map((product) => product.id)]);
+          batchId = randomUUID();
+          for (let offset = 0; offset < products.length; offset += BATCH_HISTORY_CHUNK) {
+            const slice = products.slice(offset, offset + BATCH_HISTORY_CHUNK);
+            const placeholders = slice.map(() => "(?, ?, ?, ?, ?, ?, ?, 'descarga_lote', 0, NULL, CURRENT_TIMESTAMP(3))").join(', ');
+            const params = [];
+            for (const row of slice) {
+              const meta = JSON.stringify({
+                lote: batchId,
+                origen: approvalOrigin(row),
+                contado_en: serializeTimestamp(row.contado_en),
+                verificado_en: serializeTimestamp(row.verificado_en),
+                verificado_por: row.verificado_por ? String(row.verificado_por).slice(0, 120) : null,
+                empleado: row.empleado ? String(row.empleado).slice(0, 120) : null,
+              });
+              params.push(
+                Number(row.id),
+                user.id,
+                Number(row.existencia),
+                Number(row.cantidad),
+                batchId,
+                meta,
+                Number(row.version ?? 0),
+              );
+            }
+            await rows(connection, `INSERT INTO inventario_movimientos
+              (partida_id, usuario_id, cantidad_anterior, cantidad_nueva, observacion_anterior, observacion_nueva,
+               version_despues, tipo, reconteo_anterior, reconteo_nota_anterior, creado_en)
+              VALUES ${placeholders}`, params);
+          }
         }
-        return { inventario: { ...inventory, id: Number(inventory.id) }, productos: products.map((row) => ({ ...row, ...numberFields(row, ['id', 'existencia', 'cantidad', 'diferencia']) })) };
+        return {
+          inventario: { ...inventory, id: Number(inventory.id) },
+          ...(batchId ? { lote_id: batchId } : {}),
+          productos: products.map((row) => ({ ...row, ...numberFields(row, ['id', 'existencia', 'cantidad', 'diferencia']) })),
+        };
       });
+    },
+
+    async exportHistory({ id, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      const [inventory] = await rows(pool, 'SELECT id, nombre, estado FROM inventarios WHERE id = ?', [inventoryId]);
+      if (!inventory) fail('La jornada de inventario no existe.', 404);
+      const records = await rows(pool, `SELECT m.id AS movimiento_id, m.partida_id, m.cantidad_anterior, m.cantidad_nueva,
+        m.observacion_anterior, m.observacion_nueva, m.version_despues, m.creado_en AS descargado_en,
+        ud.nombre AS descargado_por, p.clave_sicar, p.codigo_barras, p.descripcion, p.letra, p.observacion,
+        p.contado_en, ${countedBySql} AS empleado, ${verifiedAtSql} AS verificado_en, ${verifiedBySql} AS verificado_por,
+        p.validado_por, p.cero_completado_por
+        FROM inventario_movimientos m
+        JOIN inventario_partidas p ON p.id = m.partida_id
+        LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+        LEFT JOIN usuarios ud ON ud.id = m.usuario_id
+        ${exportUserJoins}
+        WHERE p.inventario_id = ? AND m.tipo = 'descarga_lote' AND m.deshecho = 0
+        ORDER BY m.creado_en ASC, m.id ASC`, [inventoryId]);
+      const batches = new Map();
+      for (const row of records) {
+        const meta = parseBatchMeta(row.observacion_nueva);
+        const batchId = String(meta.lote || row.observacion_anterior || `lote-${row.movimiento_id}`);
+        if (!batches.has(batchId)) {
+          batches.set(batchId, {
+            lote_id: batchId,
+            descargado_en: serializeTimestamp(row.descargado_en),
+            descargado_por: row.descargado_por || 'Administrador',
+            letrasSet: new Set(),
+            productos: [],
+          });
+        }
+        const batch = batches.get(batchId);
+        if (row.letra) batch.letrasSet.add(row.letra);
+        const cantidad = Number(row.cantidad_nueva ?? 0);
+        const existencia = Number(row.cantidad_anterior ?? 0);
+        batch.productos.push({
+          id: Number(row.partida_id),
+          version: Number(row.version_despues ?? 0),
+          clave_sicar: row.clave_sicar,
+          codigo_barras: row.codigo_barras,
+          descripcion: row.descripcion,
+          letra: row.letra,
+          observacion: row.observacion || '',
+          cantidad,
+          existencia,
+          diferencia: Math.round((cantidad - existencia) * 100) / 100,
+          empleado: meta.empleado ?? row.empleado ?? null,
+          origen: meta.origen || approvalOrigin(row),
+          contado_en: meta.contado_en ?? serializeTimestamp(row.contado_en),
+          verificado_en: meta.verificado_en ?? serializeTimestamp(row.verificado_en),
+          verificado_por: meta.verificado_por ?? row.verificado_por ?? null,
+        });
+      }
+      const list = [...batches.values()].map((batch, index) => ({
+        lote_id: batch.lote_id,
+        numero: index + 1,
+        descargado_en: batch.descargado_en,
+        descargado_por: batch.descargado_por,
+        total: batch.productos.length,
+        letras: [...batch.letrasSet].sort((left, right) => left.localeCompare(right, 'es-MX')),
+        productos: batch.productos.sort((left, right) =>
+          String(left.letra || '').localeCompare(String(right.letra || ''), 'es-MX') ||
+          String(left.descripcion || '').localeCompare(String(right.descripcion || ''), 'es-MX', { sensitivity: 'base', numeric: true }) ||
+          left.id - right.id),
+      })).reverse();
+      return { inventario: { ...inventory, id: Number(inventory.id) }, lotes: list };
+    },
+
+    async exportBatchRows({ id, loteId, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      const batchId = operationId(loteId);
+      if (!batchId) fail('Identificador de lote inválido.');
+      const [inventory] = await rows(pool, 'SELECT id, nombre, estado FROM inventarios WHERE id = ?', [inventoryId]);
+      if (!inventory) fail('La jornada de inventario no existe.', 404);
+      const records = await rows(pool, `SELECT m.partida_id AS id, m.cantidad_anterior AS existencia, m.cantidad_nueva AS cantidad,
+        m.observacion_nueva, p.clave_sicar, p.codigo_barras, p.descripcion, p.letra, p.observacion, ${countedBySql} AS empleado
+        FROM inventario_movimientos m
+        JOIN inventario_partidas p ON p.id = m.partida_id
+        LEFT JOIN inventario_asignaciones a ON a.inventario_id = p.inventario_id AND a.letra = p.letra
+        LEFT JOIN usuarios u ON u.id = a.usuario_id
+        LEFT JOIN usuarios uc ON uc.id = p.contado_por
+        WHERE p.inventario_id = ? AND m.tipo = 'descarga_lote' AND m.deshecho = 0 AND m.observacion_anterior = ?
+        ORDER BY p.letra, p.descripcion, p.id`, [inventoryId, batchId]);
+      if (!records.length) fail('El lote de descarga no existe.', 404);
+      return {
+        inventario: { ...inventory, id: Number(inventory.id) },
+        lote_id: batchId,
+        productos: records.map((row) => {
+          const meta = parseBatchMeta(row.observacion_nueva);
+          const cantidad = Number(row.cantidad);
+          const existencia = Number(row.existencia);
+          return {
+            id: Number(row.id),
+            clave_sicar: row.clave_sicar,
+            codigo_barras: row.codigo_barras,
+            descripcion: row.descripcion,
+            letra: row.letra,
+            observacion: row.observacion || '',
+            empleado: meta.empleado ?? row.empleado ?? '',
+            cantidad,
+            existencia,
+            diferencia: Math.round((cantidad - existencia) * 100) / 100,
+          };
+        }),
+      };
     },
 
     async photoPermissions({ user }) {

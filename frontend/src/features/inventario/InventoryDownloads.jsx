@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Download, Eye, EyeOff, Files, PackageCheck, Pencil, RotateCcw, Search, X } from 'lucide-react'
+import { Check, Clock, Download, Eye, EyeOff, Files, History, PackageCheck, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { inventoryError, inventoryField, quantity } from './inventoryUtils'
@@ -9,6 +9,37 @@ const ORIGIN_LABELS = {
   validado: 'Validado',
   cero_completado: 'Cero completado',
   letra_aprobada: 'Letra aprobada',
+}
+const dateTimeFormatter = new Intl.DateTimeFormat('es-MX', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true,
+})
+
+function formatDateTime(value) {
+  if (!value) return null
+  const normalized = value instanceof Date ? value : new Date(String(value).includes('T') ? value : String(value).replace(' ', 'T'))
+  if (Number.isNaN(normalized.getTime())) return null
+  return dateTimeFormatter.format(normalized)
+}
+
+function ProductTimestamps({ item }) {
+  const countedAt = formatDateTime(item.contado_en)
+  const verifiedAt = formatDateTime(item.verificado_en)
+  return (
+    <div className="inventory-export-timestamps">
+      <span>
+        <Clock aria-hidden="true" className="h-3.5 w-3.5" />
+        <strong>Contado:</strong> {countedAt || 'Sin registro'}{item.empleado ? ` (${item.empleado})` : ''}
+      </span>
+      <span>
+        <Check aria-hidden="true" className="h-3.5 w-3.5" />
+        <strong>Verificado:</strong> {verifiedAt || 'Sin registro de hora'}{item.verificado_por ? ` (${item.verificado_por})` : ''}
+      </span>
+    </div>
+  )
 }
 
 export default function InventoryDownloads({ summary, onDownload, downloading, disabled, onAction, onChanged }) {
@@ -27,6 +58,39 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
   const [draftQuantity, setDraftQuantity] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState(null)
+  const [historyData, setHistoryData] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState(null)
+  const [expandedBatchId, setExpandedBatchId] = useState(null)
+  const [batchSearch, setBatchSearch] = useState('')
+  const [batchVisible, setBatchVisible] = useState(VISIBLE_ROWS)
+  const [downloadingBatchId, setDownloadingBatchId] = useState(null)
+  const [batchDownloadError, setBatchDownloadError] = useState(null)
+
+  useEffect(() => {
+    if (!inventoryId) {
+      setHistoryData(null)
+      setHistoryError(null)
+      setHistoryLoading(false)
+      return undefined
+    }
+    let active = true
+    const controller = new AbortController()
+    setHistoryLoading(true)
+    setHistoryError(null)
+    api.get(`/api/inventario/${inventoryId}/exportar/historial`, {
+      signal: controller.signal,
+    }).then((response) => {
+      if (!active) return
+      setHistoryData(response.data.data)
+    }).catch((failure) => {
+      if (!active || failure.code === 'ERR_CANCELED') return
+      setHistoryError(failure)
+    }).finally(() => {
+      if (active) setHistoryLoading(false)
+    })
+    return () => { active = false; controller.abort() }
+  }, [inventoryId, exports.nuevos, exports.total, downloading, reloadTick])
 
   useEffect(() => {
     if (!previewType || !inventoryId) {
@@ -125,6 +189,39 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
     ...(breakdown.letras_aprobadas ? [['letra_aprobada', `Letra aprobada (${breakdown.letras_aprobadas})`]] : []),
   ]
 
+  function toggleBatch(loteId) {
+    setBatchSearch('')
+    setBatchVisible(VISIBLE_ROWS)
+    setExpandedBatchId((current) => (current === loteId ? null : loteId))
+  }
+
+  async function redownloadBatch(batch) {
+    if (downloadingBatchId || disabled || downloading || !inventoryId) return
+    setDownloadingBatchId(batch.lote_id)
+    setBatchDownloadError(null)
+    try {
+      const result = await api.get(`/api/inventario/${inventoryId}/exportar/historial/${batch.lote_id}`, { responseType: 'blob' })
+      const url = URL.createObjectURL(result.data)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `inventario-${inventoryId}-lote-${batch.numero}.xlsx`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (failure) {
+      let message = inventoryError(failure)
+      if (failure.response?.data instanceof Blob) {
+        try { message = JSON.parse(await failure.response.data.text()).error || message } catch { /* Preserve fallback message. */ }
+      }
+      setBatchDownloadError(message)
+    } finally {
+      setDownloadingBatchId(null)
+    }
+  }
+
+  const historyBatches = historyData?.lotes || []
+
   function requestRecount(item) {
     onAction?.({
       title: 'Pedir otro conteo',
@@ -179,6 +276,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
               <div className="inventory-export-preview-name">
                 <h4>{item.descripcion}</h4>
                 <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}{item.empleado ? ` · ${item.empleado}` : ''}</p>
+                <ProductTimestamps item={item} />
                 <div className="inventory-export-preview-badges">
                   <span className="inventory-status">{ORIGIN_LABELS[item.origen] || item.origen}</span>
                   {previewType === 'total' && <span className={`inventory-status ${item.descargado ? '' : 'inventory-status-aprobada'}`}>{item.descargado ? 'Ya descargado' : 'En lote nuevo'}</span>}
@@ -213,6 +311,85 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
         </ul>}
         {visible < filteredItems.length && <Button type="button" variant="outline" className="justify-self-start" onClick={() => setVisible((count) => count + VISIBLE_ROWS)}>Ver más productos ({filteredItems.length - visible})</Button>}
       </>}
+    </section>}
+    {inventoryId && <section className="workspace-panel inventory-export-history" aria-label="Historial de descargas de lote nuevo">
+      <div className="inventory-export-preview-header">
+        <div>
+          <h3 className="flex items-center gap-2"><History aria-hidden="true" className="h-5 w-5" />Historial de descargas de lote nuevo</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Consulta cada lote descargado, cuándo se contó cada producto y a qué hora se verificó.</p>
+        </div>
+        {historyBatches.length > 0 && <span className="inventory-status">{historyBatches.length} {historyBatches.length === 1 ? 'descarga' : 'descargas'}</span>}
+      </div>
+      {historyLoading && !historyData && <p role="status" className="text-sm text-muted-foreground">Cargando historial de descargas…</p>}
+      {historyError && <div role="alert" className="inventory-note text-sm"><p>{inventoryError(historyError)}</p><Button type="button" variant="outline" className="mt-2" onClick={() => setReloadTick((value) => value + 1)}>Reintentar historial</Button></div>}
+      {batchDownloadError && <p role="alert" className="inventory-note text-sm text-destructive">{batchDownloadError}</p>}
+      {!historyLoading && !historyError && historyData && !historyBatches.length && (
+        <p className="inventory-empty text-sm text-muted-foreground">Todavía no hay descargas de lote nuevo registradas en esta jornada. Cada vez que descargues un lote nuevo aparecerá aquí.</p>
+      )}
+      {historyBatches.length > 0 && <ul className="inventory-export-history-list">
+        {historyBatches.map((batch) => {
+          const open = expandedBatchId === batch.lote_id
+          const batchQuery = batchSearch.trim().toLocaleLowerCase('es-MX')
+          const batchProducts = open
+            ? batch.productos.filter((item) => !batchQuery || [item.descripcion, item.codigo_barras, item.clave_sicar, item.letra, item.empleado, item.verificado_por]
+              .some((value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(batchQuery)))
+            : []
+          return <li key={batch.lote_id} className="inventory-export-history-item">
+            <div className="inventory-export-history-row">
+              <div className="inventory-export-history-meta">
+                <h4>Lote #{batch.numero} · {formatDateTime(batch.descargado_en) || 'Sin fecha'}</h4>
+                <p>
+                  {batch.total} {batch.total === 1 ? 'producto' : 'productos'}
+                  {batch.letras?.length ? ` · Letras: ${batch.letras.join(', ')}` : ''}
+                  {batch.descargado_por ? ` · Descargado por ${batch.descargado_por}` : ''}
+                </p>
+              </div>
+              <div className="inventory-export-item-actions">
+                <Button type="button" variant="outline" size="sm" className="gap-1.5" aria-expanded={open} onClick={() => toggleBatch(batch.lote_id)}>
+                  {open ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                  {open ? 'Ocultar productos' : `Ver productos (${batch.total})`}
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={disabled || !!downloading || !!downloadingBatchId} onClick={() => redownloadBatch(batch)}>
+                  <Download aria-hidden="true" className="h-4 w-4" />
+                  {downloadingBatchId === batch.lote_id ? 'Descargando…' : 'Volver a descargar'}
+                </Button>
+              </div>
+            </div>
+            {open && <div className="inventory-export-history-detail">
+              {batch.productos.length > 10 && (
+                <label className="inventory-export-preview-search">
+                  <span className="sr-only">Buscar en Lote #{batch.numero}</span>
+                  <Search aria-hidden="true" className="h-4 w-4" />
+                  <input type="search" className={inventoryField} placeholder="Buscar producto, código, letra o persona…" value={batchSearch} onChange={(event) => { setBatchSearch(event.target.value); setBatchVisible(VISIBLE_ROWS) }} />
+                </label>
+              )}
+              {!batchProducts.length && <p className="text-sm text-muted-foreground">No encontramos productos con esa búsqueda en este lote.</p>}
+              {batchProducts.length > 0 && <ul className="inventory-export-preview-list">
+                {batchProducts.slice(0, batchVisible).map((item) => <li key={`${batch.lote_id}-${item.id}`} className="inventory-export-preview-item">
+                  <div className="inventory-export-preview-name">
+                    <h4>{item.descripcion}</h4>
+                    <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}</p>
+                    <ProductTimestamps item={item} />
+                    <div className="inventory-export-preview-badges">
+                      <span className="inventory-status">{ORIGIN_LABELS[item.origen] || item.origen}</span>
+                    </div>
+                  </div>
+                  <dl className="inventory-export-preview-quantities">
+                    <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
+                    <div><dt>Sistema</dt><dd>{quantity(item.existencia)}</dd></div>
+                    <div><dt>Diferencia</dt><dd className={Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{`${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+                  </dl>
+                </li>)}
+              </ul>}
+              {batchVisible < batchProducts.length && (
+                <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setBatchVisible((count) => count + VISIBLE_ROWS)}>
+                  Ver más productos ({batchProducts.length - batchVisible})
+                </Button>
+              )}
+            </div>}
+          </li>
+        })}
+      </ul>}
     </section>}
     <p className="text-sm text-muted-foreground">Los códigos conservan sus ceros iniciales. La hoja Detalle incluye responsable, cantidad contada y diferencias.</p>
   </section>

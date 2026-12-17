@@ -29,6 +29,7 @@ it('shows actual global and employee progress, unassigned products and recounts'
 })
 
 it('explains separate new and accumulated exports and prevents empty new download', () => {
+  api.defaults.adapter = async (config) => ({ config, status: 200, headers: {}, data: { success: true, data: { inventario: summary.inventario, lotes: [] } } })
   const download = vi.fn()
   render(<InventoryDownloads summary={{ ...summary, exportacion: { nuevos: 0, total: 6 } }} onDownload={download} />)
   expect(screen.getByRole('button', { name: 'Descargar lote nuevo' })).toBeDisabled()
@@ -36,7 +37,7 @@ it('explains separate new and accumulated exports and prevents empty new downloa
   expect(download).toHaveBeenCalledWith('total')
 })
 
-it('shows a searchable preview of new batch and accumulated products with validated and zero breakdown and allows editing or recounting exported items', async () => {
+it('shows a searchable preview of new batch and accumulated products with timestamps and allows editing or recounting exported items', async () => {
   const requests = []
   const puts = []
   const onAction = vi.fn()
@@ -45,6 +46,9 @@ it('shows a searchable preview of new batch and accumulated products with valida
     if (config.method === 'put') {
       puts.push({ url: config.url, payload: JSON.parse(config.data) })
       return { config, status: 200, headers: {}, data: { success: true, data: { id: 4, cantidad: 12, version: 3, validado: true } } }
+    }
+    if (config.url.endsWith('/exportar/historial')) {
+      return { config, status: 200, headers: {}, data: { success: true, data: { inventario: summary.inventario, lotes: [] } } }
     }
     requests.push({ url: config.url, params: config.params })
     return {
@@ -58,8 +62,8 @@ it('shows a searchable preview of new batch and accumulated products with valida
           tipo: config.params.tipo,
           resumen: { total: 2, validados: 1, ceros: 1, letras_aprobadas: 0 },
           productos: [
-            { id: 4, version: 2, letra: 'B', clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: 10, cantidad: 10, diferencia: 0, empleado: 'María', observacion: 'Caja', origen: 'validado', descargado: false },
-            { id: 5, version: 3, letra: 'B', clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Abaco Barrilito', existencia: 13, cantidad: 0, diferencia: -13, empleado: 'María', observacion: '', origen: 'cero_completado', descargado: true },
+            { id: 4, version: 2, letra: 'B', clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: 10, cantidad: 10, diferencia: 0, empleado: 'María', observacion: 'Caja', origen: 'validado', descargado: false, contado_en: '2026-12-16T15:10:00.000Z', verificado_en: '2026-12-16T16:25:00.000Z', verificado_por: 'Admin' },
+            { id: 5, version: 3, letra: 'B', clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Abaco Barrilito', existencia: 13, cantidad: 0, diferencia: -13, empleado: 'María', observacion: '', origen: 'cero_completado', descargado: true, contado_en: '2026-12-16T15:15:00.000Z', verificado_en: null, verificado_por: 'Admin' },
           ],
         },
       },
@@ -71,6 +75,9 @@ it('shows a searchable preview of new batch and accumulated products with valida
   expect(screen.getByText(/2 productos · 1 validado · 1 en cero completados/)).toBeVisible()
   expect(screen.getByText('Bolígrafo')).toBeVisible()
   expect(screen.getByText('Abaco Barrilito')).toBeVisible()
+  expect(screen.getAllByText('Contado:').length).toBeGreaterThanOrEqual(2)
+  expect(screen.getAllByText('Verificado:').length).toBeGreaterThanOrEqual(2)
+  expect(screen.getByText(/Sin registro de hora/)).toBeVisible()
 
   fireEvent.click(screen.getByRole('button', { name: 'Modificar cantidad de Bolígrafo' }))
   fireEvent.change(screen.getByLabelText(/Nueva cantidad/), { target: { value: '12' } })
@@ -95,6 +102,57 @@ it('shows a searchable preview of new batch and accumulated products with valida
     { url: '/api/inventario/1/exportar/previa', params: { tipo: 'nuevo' } },
     { url: '/api/inventario/1/exportar/previa', params: { tipo: 'total' } },
   ])
+})
+
+it('shows new batch download history with count/verify timestamps and allows re-downloading a past batch', async () => {
+  const loteId = '11111111-1111-4111-8111-111111111111'
+  const downloadedUrls = []
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:lote') })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  api.defaults.adapter = async (config) => {
+    if (config.url === `/api/inventario/1/exportar/historial/${loteId}`) {
+      downloadedUrls.push({ url: config.url, responseType: config.responseType })
+      return { config, status: 200, headers: {}, data: new Blob(['xlsx']) }
+    }
+    return {
+      config,
+      status: 200,
+      headers: {},
+      data: {
+        success: true,
+        data: {
+          inventario: summary.inventario,
+          lotes: [{
+            lote_id: loteId,
+            numero: 1,
+            descargado_en: '2026-12-16T18:30:00.000Z',
+            descargado_por: 'Administrador',
+            total: 1,
+            letras: ['C'],
+            productos: [{
+              id: 8, version: 2, letra: 'C', clave_sicar: 'C-1', codigo_barras: '7508',
+              descripcion: 'Cuaderno profesional', existencia: 5, cantidad: 7, diferencia: 2,
+              empleado: 'María', verificado_por: 'Administrador', origen: 'validado',
+              contado_en: '2026-12-16T16:15:00.000Z', verificado_en: '2026-12-16T17:45:00.000Z',
+            }],
+          }],
+        },
+      },
+    }
+  }
+  render(<InventoryDownloads summary={summary} onDownload={vi.fn()} />)
+  expect(await screen.findByText(/Lote #1/)).toBeVisible()
+  expect(screen.getByText(/Letras: C · Descargado por Administrador/)).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ver productos (1)' }))
+  expect(await screen.findByText('Cuaderno profesional')).toBeVisible()
+  expect(screen.getByText(/\(María\)/)).toBeVisible()
+  expect(screen.getByText(/\(Administrador\)/)).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a descargar' }))
+  await waitFor(() => expect(downloadedUrls).toEqual([{ url: `/api/inventario/1/exportar/historial/${loteId}`, responseType: 'blob' }]))
+  expect(click).toHaveBeenCalledOnce()
 })
 
 it('updates individual photo permission through the server', async () => {

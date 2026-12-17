@@ -108,10 +108,11 @@ test('review attributes saved counts to their actual users and keeps the first c
 });
 
 test('completes all unresolved zeros in the open inventory in a single update', async () => {
-  const pool = database([[inventory], { affectedRows: 2 }]);
+  const pool = database([[inventory], { affectedRows: 2 }, { affectedRows: 2 }]);
   const result = await createInventoryService({ pool }).completeZeros({ id: 2, user: admin });
   assert.deepEqual(result, { completados: 2 });
-  assert.match(pool.calls[3][0], /p\.cantidad = 0 AND p\.reconteo_pendiente = 0/);
+  assert.ok(pool.calls.some(([sql]) => sql.includes('INSERT INTO inventario_movimientos') && sql.includes("'validacion'")));
+  assert.ok(pool.calls.some(([sql]) => sql.includes('SET p.cero_completado_por = ?') && sql.includes('p.cantidad = 0 AND p.reconteo_pendiente = 0')));
   const closed = database([[{ ...inventory, estado: 'cerrado' }]]);
   await assert.rejects(createInventoryService({ pool: closed }).completeZeros({ id: 2, user: admin }), { status: 409 });
 });
@@ -119,10 +120,11 @@ test('completes all unresolved zeros in the open inventory in a single update', 
 test('validates the current product version even when other products in the assignment are uncounted', async () => {
   const counted = { ...item, cantidad: '2.00', version: 1, contado_por: employee.id };
   const locked = (row) => [[row], [inventory], [assignment], [row]];
-  const pool = database([...locked(counted), { affectedRows: 1 }]);
+  const pool = database([...locked(counted), { affectedRows: 1 }, { insertId: 15 }]);
   assert.deepEqual(await createInventoryService({ pool }).validateCount({ id: 4, version: 1, user: admin }),
     { id: 4, version: 1, validado: true });
   assert.deepEqual(pool.calls.find(([sql]) => sql.startsWith('UPDATE'))[1], [admin.id, 4]);
+  assert.ok(pool.calls.some(([sql, params]) => sql.includes('INSERT INTO inventario_movimientos') && params.includes('validacion')));
   assert.deepEqual(pool.calls.slice(-2), [['commit'], ['release']]);
   const already = database(locked({ ...counted, validado_por: admin.id }));
   await createInventoryService({ pool: already }).validateCount({ id: 4, version: 1, user: admin });
@@ -376,18 +378,60 @@ test('export reads approved rows from one transaction and preserves product code
   await assert.rejects(createInventoryService({ pool: empty }).exportRows({ id: 2, user: admin }), { status: 409 });
 });
 
-test('export preview returns validated and zero-completed items with breakdown without marking exported versions', async () => {
-  const validated = { id: 4, clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: '10.00', cantidad: '13.00', diferencia: '3.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: null, validado_por: 1, cero_completado_por: null };
-  const zero = { id: 5, clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Borrador', existencia: '2.00', cantidad: '0.00', diferencia: '-2.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: 1, validado_por: null, cero_completado_por: 1 };
+test('export preview returns validated and zero-completed items with breakdown and count/verify timestamps without marking exported versions', async () => {
+  const countedAt = new Date('2026-12-16T15:10:00.000Z');
+  const verifiedAt = new Date('2026-12-16T16:25:00.000Z');
+  const validated = { id: 4, clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', existencia: '10.00', cantidad: '13.00', diferencia: '3.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: null, validado_por: 1, cero_completado_por: null, contado_en: countedAt, verificado_en: verifiedAt, verificado_por: 'Administrador' };
+  const zero = { id: 5, clave_sicar: 'B-2', codigo_barras: '7502', descripcion: 'Borrador', existencia: '2.00', cantidad: '0.00', diferencia: '-2.00', empleado: 'Ana', observacion: '', letra: 'B', version: 1, exportado_version: 1, validado_por: null, cero_completado_por: 1, contado_en: countedAt, verificado_en: null, verificado_por: 'Administrador' };
   const pool = database([[inventory], [validated, zero]]);
   const preview = await createInventoryService({ pool }).previewExport({ id: 2, tipo: 'total', user: admin });
   assert.deepEqual(preview.resumen, { total: 2, validados: 1, ceros: 1, letras_aprobadas: 0 });
   assert.equal(preview.productos[0].origen, 'validado');
   assert.equal(preview.productos[0].descargado, false);
+  assert.equal(preview.productos[0].contado_en, '2026-12-16T15:10:00.000Z');
+  assert.equal(preview.productos[0].verificado_en, '2026-12-16T16:25:00.000Z');
+  assert.equal(preview.productos[0].verificado_por, 'Administrador');
   assert.equal(preview.productos[1].origen, 'cero_completado');
   assert.equal(preview.productos[1].descargado, true);
   assert.equal(pool.calls.some(([sql]) => sql.startsWith('UPDATE')), false);
   await assert.rejects(createInventoryService({ pool: database() }).previewExport({ id: 2, tipo: 'nuevo', user: employee }), { status: 403 });
+});
+
+test('exportHistory groups downloaded new batches newest-first with timestamps and exportBatchRows replays a batch', async () => {
+  const lote1 = '11111111-1111-4111-8111-111111111111';
+  const lote2 = '22222222-2222-4222-8222-222222222222';
+  const rowsData = [
+    {
+      movimiento_id: 10, partida_id: 4, cantidad_anterior: '10.00', cantidad_nueva: '12.00',
+      observacion_anterior: lote1,
+      observacion_nueva: JSON.stringify({ lote: lote1, origen: 'validado', contado_en: '2026-12-16T14:00:00.000Z', verificado_en: '2026-12-16T15:00:00.000Z', verificado_por: 'Admin', empleado: 'Ana' }),
+      version_despues: 1, descargado_en: new Date('2026-12-16T15:30:00.000Z'), descargado_por: 'Admin',
+      clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', letra: 'B', observacion: '',
+    },
+    {
+      movimiento_id: 11, partida_id: 5, cantidad_anterior: '3.00', cantidad_nueva: '0.00',
+      observacion_anterior: lote2,
+      observacion_nueva: JSON.stringify({ lote: lote2, origen: 'cero_completado', contado_en: '2026-12-16T16:00:00.000Z', verificado_en: '2026-12-16T16:45:00.000Z', verificado_por: 'Admin', empleado: 'Luis' }),
+      version_despues: 2, descargado_en: new Date('2026-12-16T17:00:00.000Z'), descargado_por: 'Admin',
+      clave_sicar: 'A-1', codigo_barras: '7502', descripcion: 'Ábaco', letra: 'A', observacion: '',
+    },
+  ];
+  const history = await createInventoryService({ pool: database([[inventory], rowsData]) }).exportHistory({ id: 2, user: admin });
+  assert.equal(history.lotes.length, 2);
+  assert.equal(history.lotes[0].numero, 2);
+  assert.equal(history.lotes[0].lote_id, lote2);
+  assert.equal(history.lotes[0].productos[0].contado_en, '2026-12-16T16:00:00.000Z');
+  assert.equal(history.lotes[0].productos[0].verificado_en, '2026-12-16T16:45:00.000Z');
+  assert.equal(history.lotes[1].numero, 1);
+  assert.equal(history.lotes[1].lote_id, lote1);
+
+  const batchRows = await createInventoryService({
+    pool: database([[inventory], [{ id: 4, existencia: '10.00', cantidad: '12.00', observacion_nueva: rowsData[0].observacion_nueva, clave_sicar: 'B-1', codigo_barras: '7501', descripcion: 'Bolígrafo', letra: 'B', observacion: '', empleado: 'Ana' }]]),
+  }).exportBatchRows({ id: 2, loteId: lote1, user: admin });
+  assert.equal(batchRows.lote_id, lote1);
+  assert.equal(batchRows.productos[0].diferencia, 2);
+  await assert.rejects(createInventoryService({ pool: database() }).exportBatchRows({ id: 2, loteId: 'invalid', user: admin }), { status: 422 });
+  await assert.rejects(createInventoryService({ pool: database([[inventory], []]) }).exportBatchRows({ id: 2, loteId: lote1, user: admin }), { status: 404 });
 });
 
 test('open inventories compare against current cat_productos stock and freeze it on close', async () => {

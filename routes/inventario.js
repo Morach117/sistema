@@ -83,6 +83,17 @@ function createInventoryRouter({ service } = {}) {
     const data = await inventory.previewExport({ id: req.params.id, user: req.user, ...(req.query.tipo === undefined ? {} : { tipo: req.query.tipo }) });
     res.json({ success: true, data });
   }));
+  router.get('/:id/exportar/historial', requireAdmin, asyncHandler(async (req, res) => {
+    const data = await inventory.exportHistory({ id: req.params.id, user: req.user });
+    res.json({ success: true, data });
+  }));
+  router.get('/:id/exportar/historial/:loteId', requireAdmin, asyncHandler(async (req, res) => {
+    const data = await inventory.exportBatchRows({ id: req.params.id, loteId: req.params.loteId, user: req.user });
+    const buffer = require('../services/inventario-export').createInventoryWorkbook(data);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="inventario-${data.inventario.id}-lote-${data.lote_id.slice(0, 8)}.xlsx"`);
+    res.send(buffer);
+  }));
   router.get('/:id/exportar', requireAdmin, asyncHandler(async (req, res) => {
     const data = await inventory.exportRows({ id: req.params.id, user: req.user, ...(req.query.tipo === undefined ? {} : { tipo: req.query.tipo }) });
     const buffer = require('../services/inventario-export').createInventoryWorkbook(data);
