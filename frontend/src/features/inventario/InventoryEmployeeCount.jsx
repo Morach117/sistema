@@ -11,7 +11,7 @@ import useInventoryAutosave from './useInventoryAutosave'
 import useInventoryPhotos from './useInventoryPhotos'
 import { writeInventoryCache } from './inventoryOffline'
 import { loadInventoryProducts, updateInventoryProductCache } from './inventoryProductCache'
-import { inventoryError, inventoryField } from './inventoryUtils'
+import { inventoryError, inventoryField, inventoryProductMatchRank, normalizeSearchText } from './inventoryUtils'
 import '@/styles/inventario-employee.css'
 
 const PAGE_SIZE = 25
@@ -22,7 +22,6 @@ const STATUS_FILTERS = [
   ['contados', 'Guardados'],
 ]
 const bucket = (product) => Number(product.reconteo_pendiente) === 1 ? 'recount' : product.cantidad == null ? 'pending' : 'saved'
-const fold = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const countedTime = (product) => Date.parse(product.contado_en) || 0
 const pageKeyPrefix = (userId, assignmentId) => ['inventario', 'productos-empleado', userId, assignmentId]
 
@@ -196,10 +195,18 @@ function EmployeeLetterView({ assignmentId, summaryLetter, summary, letters, sel
   }).length
   const canUndo = Boolean(lastSaved?.movimientoId && editable)
 
-  const searchTerm = fold(search.trim())
-  const { visibleRows, groups } = useMemo(() => {
+  const searchTerm = normalizeSearchText(search)
+  const { visibleRows, groups, rankedMatches } = useMemo(() => {
     const filtered = pageProducts.filter((product) => !searchTerm || focused?.id === product.id || autosave.entries[product.id] ||
-      [product.descripcion, product.codigo_barras, product.clave_sicar].some((value) => fold(value).includes(searchTerm)))
+      inventoryProductMatchRank(product, search) < Infinity)
+    if (searchTerm) {
+      const ranked = [...filtered].sort((left, right) => {
+        const rankDiff = inventoryProductMatchRank(left, search) - inventoryProductMatchRank(right, search)
+        if (rankDiff !== 0) return rankDiff
+        return left.id - right.id
+      })
+      return { visibleRows: ranked, groups: { recount: [], pending: [], saved: [] }, rankedMatches: ranked }
+    }
     const grouped = { recount: [], pending: [], saved: [] }
     for (const product of filtered) {
       const group = focused?.id === product.id && focused.bucket !== 'saved' ? focused.bucket : bucket(product)
@@ -209,8 +216,8 @@ function EmployeeLetterView({ assignmentId, summaryLetter, summary, letters, sel
     grouped.pending.sort((a, b) => a.id - b.id)
     const savedTime = (product) => focused?.id === product.id ? focused.time : countedTime(product)
     grouped.saved.sort((a, b) => savedTime(a) - savedTime(b) || a.id - b.id)
-    return { visibleRows: filtered, groups: grouped }
-  }, [autosave.entries, focused, pageProducts, searchTerm])
+    return { visibleRows: filtered, groups: grouped, rankedMatches: [] }
+  }, [autosave.entries, focused, pageProducts, search, searchTerm])
 
   function refresh() {
     client.invalidateQueries({ queryKey: ['inventario', 'resumen'] })
@@ -313,10 +320,12 @@ function EmployeeLetterView({ assignmentId, summaryLetter, summary, letters, sel
     {pageTotal > PAGE_SIZE && <div className="inventory-employee-page-bar">
       <p className="text-xs text-muted-foreground">Mostrando {rangeStart}–{rangeEnd} de {pageTotal.toLocaleString('es-MX')} productos · Página {page + 1} de {totalPages}</p>
     </div>}
-    <div className="inventory-employee-products">{sections.flatMap(({ id, title, products, icon: Icon }) => products.length > 0 ? [
-      <h3 className={`inventory-employee-section inventory-employee-section-${id}`} key={id} ref={id === 'pending' || (id === 'recount' && !groups.pending.length) ? nextCountHeading : null} tabIndex={-1}>{Icon && <Icon aria-hidden="true" className="h-5 w-5" />}{title} <small>{products.length}</small></h3>,
-      ...products.map(productCard),
-    ] : [])}</div>
+    <div className="inventory-employee-products">{searchTerm
+      ? rankedMatches.map(productCard)
+      : sections.flatMap(({ id, title, products, icon: Icon }) => products.length > 0 ? [
+        <h3 className={`inventory-employee-section inventory-employee-section-${id}`} key={id} ref={id === 'pending' || (id === 'recount' && !groups.pending.length) ? nextCountHeading : null} tabIndex={-1}>{Icon && <Icon aria-hidden="true" className="h-5 w-5" />}{title} <small>{products.length}</small></h3>,
+        ...products.map(productCard),
+      ] : [])}</div>
     {!query.isLoading && !visibleRows.length && !query.error && <p className="inventory-empty text-sm text-muted-foreground">{searchTerm ? 'No encontramos productos con esa búsqueda.' : 'No hay productos para mostrar.'}</p>}
     {pageTotal > PAGE_SIZE && <nav aria-label="Paginación de productos de inventario" className="inventory-employee-pagination">
       <p className="text-xs text-muted-foreground">{rangeStart}–{rangeEnd} de {pageTotal.toLocaleString('es-MX')} productos</p>

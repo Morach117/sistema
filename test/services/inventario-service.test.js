@@ -124,8 +124,12 @@ test('validates the current product version even when other products in the assi
   const counted = { ...item, cantidad: '2.00', version: 1, contado_por: employee.id };
   const locked = (row) => [[row], [inventory], [assignment], [row]];
   const pool = database([...locked(counted), { affectedRows: 1 }, { insertId: 15 }]);
-  assert.deepEqual(await createInventoryService({ pool }).validateCount({ id: 4, version: 1, user: admin }),
-    { id: 4, version: 1, validado: true });
+  const validated = await createInventoryService({ pool }).validateCount({ id: 4, version: 1, user: { ...admin, nombre: 'Admin' } });
+  assert.equal(validated.id, 4);
+  assert.equal(validated.version, 1);
+  assert.equal(validated.validado, true);
+  assert.match(validated.verificado_en, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(validated.verificado_por, 'Admin');
   assert.deepEqual(pool.calls.find(([sql]) => sql.startsWith('UPDATE'))[1], [admin.id, 4]);
   assert.ok(pool.calls.some(([sql, params]) => sql.includes('INSERT INTO inventario_movimientos') && params.includes('validacion')));
   assert.deepEqual(pool.calls.slice(-2), [['commit'], ['release']]);
@@ -210,7 +214,18 @@ test('employee products never expose expected stock and disallow differences fil
   assert.equal('diferencia' in result.productos[0], false);
   assert.equal('validado' in result.productos[0], false);
   assert.equal('cero_completado' in result.productos[0], false);
+  assert.equal('verificado_en' in result.productos[0], false);
   await assert.rejects(createInventoryService({ pool: database() }).products({ id: 3, estado: 'diferencias', user: employee }), { status: 403 });
+
+  const searchPool = database([
+    [{ ...assignment, inventario_nombre: 'Inventario', inventario_estado: 'abierto', empleado: 'Ana', total: 2, contados: 2 }],
+    [{ total: 1 }],
+    [{ id: 4, clave_sicar: '750123', codigo_barras: '0750123', descripcion: 'Cuaderno', cantidad: '2.00', observacion: '', version: 1, existencia: '2.00', diferencia: '0.00', cantidad_inicial: '2.00', validado_por: 1, contado_en: new Date('2026-12-21T15:00:00.000Z'), verificado_en: new Date('2026-12-21T16:00:00.000Z'), verificado_por: 'Admin' }],
+  ]);
+  const adminSearch = await createInventoryService({ pool: searchPool }).products({ id: 3, search: '0750123', user: admin });
+  assert.equal(adminSearch.productos[0].verificado_en, '2026-12-21T16:00:00.000Z');
+  assert.equal(adminSearch.productos[0].verificado_por, 'Admin');
+  assert.match(searchPool.calls[2][0], /WHEN p\.codigo_barras = \? OR p\.clave_sicar = \? THEN 0/);
 });
 
 test('closing refuses unassigned or unapproved letters', async () => {

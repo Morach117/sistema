@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Clock, Download, Eye, EyeOff, Files, History, PackageCheck, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { formatInventoryDateTime, inventoryError, inventoryField, quantity } from './inventoryUtils'
+import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, normalizeSearchText, quantity } from './inventoryUtils'
 
 const VISIBLE_ROWS = 30
 const ORIGIN_LABELS = {
@@ -158,14 +158,18 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
 
   const allItems = previewData?.productos || []
   const diffCount = allItems.filter((item) => Number(item.diferencia) !== 0).length
-  const query = search.trim().toLocaleLowerCase('es-MX')
-  const filteredItems = allItems.filter((item) => {
-    if (originFilter === 'diferencias' && Number(item.diferencia) === 0) return false
-    if (originFilter !== 'todos' && originFilter !== 'diferencias' && item.origen !== originFilter) return false
-    if (!query) return true
-    return [item.descripcion, item.codigo_barras, item.clave_sicar, item.letra, item.empleado]
-      .some((value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query))
-  })
+  const query = normalizeSearchText(search)
+  const filteredItems = allItems
+    .map((item, index) => {
+      if (originFilter === 'diferencias' && Number(item.diferencia) === 0) return null
+      if (originFilter !== 'todos' && originFilter !== 'diferencias' && item.origen !== originFilter) return null
+      const rank = query ? inventoryProductMatchRank(item, search, [item.letra, item.empleado, item.verificado_por]) : 0
+      if (!Number.isFinite(rank)) return null
+      return { item, rank, index }
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map(({ item }) => item)
   const breakdown = previewData?.resumen || { total: 0, validados: 0, ceros: 0, letras_aprobadas: 0 }
   const originChoices = [
     ['todos', `Todos (${breakdown.total})`],
@@ -315,10 +319,16 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
       {historyBatches.length > 0 && <ul className="inventory-export-history-list">
         {historyBatches.map((batch) => {
           const open = expandedBatchId === batch.lote_id
-          const batchQuery = batchSearch.trim().toLocaleLowerCase('es-MX')
+          const batchQuery = normalizeSearchText(batchSearch)
           const batchProducts = open
-            ? batch.productos.filter((item) => !batchQuery || [item.descripcion, item.codigo_barras, item.clave_sicar, item.letra, item.empleado, item.verificado_por]
-              .some((value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(batchQuery)))
+            ? batch.productos
+              .map((item, index) => {
+                const rank = batchQuery ? inventoryProductMatchRank(item, batchSearch, [item.letra, item.empleado, item.verificado_por]) : 0
+                return Number.isFinite(rank) ? { item, rank, index } : null
+              })
+              .filter(Boolean)
+              .sort((left, right) => left.rank - right.rank || left.index - right.index)
+              .map(({ item }) => item)
             : []
           return <li key={batch.lote_id} className="inventory-export-history-item">
             <div className="inventory-export-history-row">

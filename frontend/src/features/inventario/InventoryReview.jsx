@@ -4,7 +4,7 @@ import { Check, CheckCheck, ChevronDown, Clock, Pencil, RotateCcw, Search, X } f
 import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { formatInventoryDateTime, inventoryError, inventoryField, inventoryStates, quantity } from './inventoryUtils'
+import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, inventoryStates, normalizeSearchText, quantity } from './inventoryUtils'
 import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
 
@@ -54,7 +54,8 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   const recount = Boolean(product.reconteo_pendiente)
   const current = product.cantidad_actual != null && product.contado_por === personId
   const difference = current && product.diferencia != null && Number(product.diferencia) !== 0
-  const validated = current && (product.validado || product.cero_completado)
+  const verified = !recount && Boolean(product.validado || product.cero_completado)
+  const validated = current && verified
   const canAct = current && !recount && !closed && product.asignacion_id
   const canValidate = canAct && !validated
   const canEdit = !closed && Boolean(product.asignacion_id) && product.version != null
@@ -156,7 +157,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
         <p>{product.codigo_barras || product.clave_sicar}</p>
         <div className="inventory-review-timestamps">
           <span><Clock aria-hidden="true" className="h-3.5 w-3.5" /><strong>Contado:</strong> {countedAt || 'Sin registro'}</span>
-          <span><Check aria-hidden="true" className="h-3.5 w-3.5" /><strong>Verificado:</strong> {validated ? (verifiedAt || 'Sin registro de hora') : 'Pendiente'}{validated && product.verificado_por ? ` (${product.verificado_por})` : ''}</span>
+          <span><Check aria-hidden="true" className="h-3.5 w-3.5" /><strong>Verificado:</strong> {verified ? (verifiedAt || 'Sin registro de hora') : 'Pendiente'}{verified && product.verificado_por ? ` (${product.verificado_por})` : ''}</span>
         </div>
         {(status || validated) && <div className="inventory-review-badges">
           {status && <span className="inventory-review-badge">{status}</span>}
@@ -210,17 +211,22 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   )
 }
 
-function ReviewEmployee({ person, products, filtered, first, searching, closed, onAction }) {
+function ReviewEmployee({ person, products, filtered, first, searching, searchQuery, closed, onAction }) {
   const [open, setOpen] = useState(first)
   const [visibleActive, setVisibleActive] = useState(VISIBLE_PRODUCTS)
   const [visibleDone, setVisibleDone] = useState(VISIBLE_PRODUCTS)
   const ordered = products
-    .map((product) => ({ product, priority: reviewProductPriority(product, person.id) }))
-    .sort((left, right) => left.priority - right.priority || compareProductsAlpha(left.product, right.product))
-  const activeProducts = ordered.filter(({ priority }) => priority < 2).map(({ product }) => product)
-  const doneProducts = ordered.filter(({ priority }) => priority === 2).map(({ product }) => product)
+    .map((product) => ({
+      product,
+      priority: reviewProductPriority(product, person.id),
+      rank: searching ? inventoryProductMatchRank(product, searchQuery) : 0,
+    }))
+    .sort((left, right) => (searching ? left.rank - right.rank : 0) || left.priority - right.priority || compareProductsAlpha(left.product, right.product))
+  const searchList = searching ? ordered.map(({ product }) => product) : []
+  const activeProducts = searching ? [] : ordered.filter(({ priority }) => priority < 2).map(({ product }) => product)
+  const doneProducts = searching ? [] : ordered.filter(({ priority }) => priority === 2).map(({ product }) => product)
   const [doneOpen, setDoneOpen] = useState(false)
-  const showDone = doneOpen || searching || activeProducts.length === 0
+  const showDone = doneOpen || activeProducts.length === 0
   const countLabel = filtered
     ? `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`
     : `${person.total} ${person.total === 1 ? 'producto contado' : 'productos contados'}`
@@ -232,13 +238,19 @@ function ReviewEmployee({ person, products, filtered, first, searching, closed, 
         <ChevronDown aria-hidden="true" className="inventory-review-chevron h-4 w-4" />
       </summary>
       {open && <div className="inventory-review-employee-body">
-        {activeProducts.length > 0 && <>
+        {searching && searchList.length > 0 && <>
+          <ul className="inventory-review-products">
+            {searchList.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+          </ul>
+          {visibleActive < searchList.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleActive((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({searchList.length - visibleActive})</Button>}
+        </>}
+        {!searching && activeProducts.length > 0 && <>
           <ul className="inventory-review-products">
             {activeProducts.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
           </ul>
           {visibleActive < activeProducts.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleActive((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({activeProducts.length - visibleActive})</Button>}
         </>}
-        {doneProducts.length > 0 && (
+        {!searching && doneProducts.length > 0 && (
           <details className="inventory-review-done" open={showDone} onToggle={(event) => setDoneOpen(event.currentTarget.open)}>
             <summary>
               <span>Ya validados y atendidos ({doneProducts.length})</span>
@@ -297,15 +309,21 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
   const availableLetters = [...letterMap.values()].sort((left, right) => compareLetters(left.letter, right.letter))
   const activeLetter = availableLetters.some((item) => item.letter === selectedLetter) ? selectedLetter : ''
   const zeroCount = [...uniqueProducts.values()].filter((product) => product.cantidad_actual === 0 && !product.cero_completado && !product.reconteo_pendiente).length
-  const query = search.trim().toLocaleLowerCase('es-MX')
-  const matches = (value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query)
-  const groups = people.map((person) => {
+  const query = normalizeSearchText(search)
+  const matchesPerson = (person) => [person.nombre, person.usuario].some((value) => normalizeSearchText(value).includes(query))
+  const groups = people.map((person, index) => {
     const byLetter = activeLetter ? person.productos.filter((product) => productLetter(product) === activeLetter) : person.productos
-    const products = !query || matches(person.nombre) || matches(person.usuario)
+    if (!query) return { person, products: byLetter, bestRank: 0, index }
+    const personMatch = matchesPerson(person)
+    const products = personMatch
       ? byLetter
-      : byLetter.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some(matches))
-    return { person, products }
-  }).filter((group) => group.products.length)
+      : byLetter.filter((product) => inventoryProductMatchRank(product, search) < Infinity)
+    const bestProductRank = products.reduce((best, product) => Math.min(best, inventoryProductMatchRank(product, search)), Infinity)
+    const bestRank = Number.isFinite(bestProductRank) ? bestProductRank : (personMatch ? 8 : Infinity)
+    return { person, products, bestRank, index }
+  })
+    .filter((group) => group.products.length)
+    .sort((left, right) => (query ? left.bestRank - right.bestRank : 0) || left.index - right.index)
   const assignments = (summary.letras || []).filter((letter) => letter.asignacion_id)
 
   function completeZeros() {
@@ -364,7 +382,7 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
       {people.length > 0 && <label className="inventory-review-search"><span>Buscar empleado o producto</span><span className="inventory-review-search-field"><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} /></span></label>}
       {review.data && !groups.length && <p className="inventory-empty">{query ? (activeLetter ? `No encontramos productos en la letra ${activeLetter} con esa búsqueda.` : 'No encontramos empleados ni productos con esa búsqueda.') : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
       <div className="inventory-review-layout">
-        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} closed={closed} onAction={onAction} />)}
+        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} searchQuery={search} closed={closed} onAction={onAction} />)}
       </div>
     </section>
   )

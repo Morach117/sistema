@@ -279,6 +279,51 @@ it('sorts review products alphabetically and lets the admin filter by letter but
   expect(visibleHeadings()).toEqual(['Ábaco chico', 'Abatelengua', 'Cuaderno profesional', 'Zacate'])
 })
 
+it('ranks exact barcode matches first ahead of partial matches and records verification timestamp immediately on Validate', async () => {
+  let validated = false
+  let verifiedAt = null
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ method }) => {
+    if (method === 'post') {
+      validated = true
+      verifiedAt = '2026-12-21T18:30:00.000Z'
+      return { id: 99, version: 1, validado: true, verificado_en: verifiedAt, verificado_por: 'Administrador' }
+    }
+    return {
+      usuarios: [
+        {
+          id: 10, nombre: 'María', total: 2,
+          productos: [
+            { id: 1, letra: 'A', clave_sicar: '750123999', codigo_barras: '750123999', descripcion: 'Abatelengua referencia 750123', cantidad: 3, cantidad_actual: 3, contado_por: 10, cantidad_inicial: 3, existencia: 3, diferencia: 0, asignacion_id: 7, version: 1, validado: false, contado_en: '2026-12-21T15:00:00.000Z' },
+            { id: 2, letra: 'Z', clave_sicar: '750123', codigo_barras: '0750123', descripcion: 'Zacate código exacto', cantidad: 5, cantidad_actual: 5, contado_por: 10, cantidad_inicial: 5, existencia: 5, diferencia: 0, asignacion_id: 9, version: 1, validado: true, contado_en: '2026-12-21T15:05:00.000Z', verificado_en: '2026-12-21T16:00:00.000Z', verificado_por: 'Admin' },
+          ],
+        },
+        {
+          id: 11, nombre: 'Mauricio', total: 1,
+          productos: [
+            { id: 99, letra: 'B', clave_sicar: '998877', codigo_barras: '998877', descripcion: 'Bolígrafo exacto Mauricio', cantidad: 4, cantidad_actual: 4, contado_por: 11, cantidad_inicial: 4, existencia: 4, diferencia: 0, asignacion_id: 8, version: 1, validado: validated, contado_en: '2026-12-21T15:10:00.000Z', verificado_en: verifiedAt, verificado_por: validated ? 'Administrador' : null },
+          ],
+        },
+      ],
+    }
+  })
+
+  await screen.findByText('Abatelengua referencia 750123')
+  const searchInput = screen.getByLabelText('Buscar empleado o producto')
+  const visibleHeadings = () => screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)
+
+  // Exact barcode (even with leading zero and already validated) must rank #1 ahead of partial matches
+  fireEvent.change(searchInput, { target: { value: '750123' } })
+  expect(visibleHeadings()).toEqual(['Zacate código exacto', 'Abatelengua referencia 750123'])
+
+  // Searching Mauricio's exact barcode opens Mauricio and allows validating with immediate timestamp display
+  fireEvent.change(searchInput, { target: { value: '998877' } })
+  expect(visibleHeadings()).toEqual(['Bolígrafo exacto Mauricio'])
+  expect(screen.getByText(/Pendiente/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Validar conteo de Bolígrafo exacto Mauricio' }))
+  expect(await screen.findByText(/\(Administrador\)/)).toBeVisible()
+  expect(screen.queryByText(/Pendiente/)).toBeNull()
+})
+
 it('hides quantity modification when the inventory is closed', async () => {
   setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'cerrado' } }} />, () => ({
     usuarios: [{

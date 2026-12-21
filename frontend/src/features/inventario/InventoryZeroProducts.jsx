@@ -4,7 +4,7 @@ import { RotateCcw, Search, Trash2 } from 'lucide-react'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { inventoryError, inventoryField, quantity } from './inventoryUtils'
+import { inventoryError, inventoryField, inventoryProductMatchRank, normalizeSearchText, quantity } from './inventoryUtils'
 import '@/styles/inventory-review.css'
 
 const VISIBLE_PRODUCTS = 30
@@ -41,8 +41,15 @@ export default function InventoryZeroProducts({ inventoryId, onAction }) {
   })
   const products = zeros.data?.productos || []
   const closed = zeros.data?.inventario?.estado === 'cerrado'
-  const query = search.trim().toLocaleLowerCase('es-MX')
-  const matches = products.filter((product) => [product.descripcion, product.clave_sicar, product.codigo_barras].some((value) => String(value ?? '').toLocaleLowerCase('es-MX').includes(query)))
+  const query = normalizeSearchText(search)
+  const matches = products
+    .map((product, index) => {
+      const rank = query ? inventoryProductMatchRank(product, search) : 0
+      return Number.isFinite(rank) ? { product, rank, index } : null
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map(({ product }) => product)
 
   function requestRecount(product, event) {
     const trigger = event.currentTarget

@@ -62,7 +62,8 @@ const warehouseTables = ['bodega_inventario', 'bodega_movimientos'];
 const BATCH_HISTORY_CHUNK = 200;
 const verifiedAtSql = `COALESCE(
   (SELECT mv.creado_en FROM inventario_movimientos mv
-    WHERE mv.partida_id = p.id AND mv.tipo = 'validacion' AND mv.deshecho = 0 AND mv.version_despues = p.version
+    WHERE mv.partida_id = p.id AND mv.tipo = 'validacion' AND mv.deshecho = 0
+      AND (mv.version_despues = p.version OR (p.contado_en IS NOT NULL AND mv.creado_en >= p.contado_en))
     ORDER BY mv.id DESC LIMIT 1),
   CASE
     WHEN p.validado_por IS NOT NULL AND p.validado_por = p.contado_por THEN p.contado_en
@@ -309,37 +310,76 @@ function createInventoryService({ pool = database } = {}) {
       assertOwner(assignment, user);
       const filters = ['p.inventario_id = ?', 'p.letra = ?'];
       const parameters = [assignment.inventario_id, assignment.letra];
+      const strippedDigits = /^\d+$/.test(term) ? term.replace(/^0+(?=\d)/, '') : '';
       if (term) {
-        filters.push('(p.descripcion LIKE ? OR p.clave_sicar LIKE ? OR p.codigo_barras LIKE ?)');
-        parameters.push(`%${term}%`, `%${term}%`, `%${term}%`);
+        if (strippedDigits && strippedDigits !== term) {
+          filters.push("(p.descripcion LIKE ? OR p.clave_sicar LIKE ? OR p.codigo_barras LIKE ? OR TRIM(LEADING '0' FROM p.clave_sicar) = ? OR TRIM(LEADING '0' FROM p.codigo_barras) = ?)");
+          parameters.push(`%${term}%`, `%${term}%`, `%${term}%`, strippedDigits, strippedDigits);
+        } else {
+          filters.push('(p.descripcion LIKE ? OR p.clave_sicar LIKE ? OR p.codigo_barras LIKE ?)');
+          parameters.push(`%${term}%`, `%${term}%`, `%${term}%`);
+        }
       }
       const open = assignment.inventario_estado === 'abierto';
       const stock = liveStock(open);
       const joinCatalog = user.rol === 'admin' && open ? ` ${catalogJoin}` : '';
+      const adminVerJoins = user.rol === 'admin'
+        ? ' LEFT JOIN inventario_asignaciones a ON a.id = ? LEFT JOIN usuarios uv ON uv.id = p.validado_por LEFT JOIN usuarios uz ON uz.id = p.cero_completado_por LEFT JOIN usuarios ur ON ur.id = a.revisado_por'
+        : '';
       if (estado === 'pendientes') filters.push('p.cantidad IS NULL');
       if (estado === 'contados') filters.push('p.cantidad IS NOT NULL');
       if (estado === 'diferencias') filters.push(`p.cantidad IS NOT NULL AND p.cantidad <> ${stock}`);
       if (estado === 'reconteo') filters.push('p.reconteo_pendiente = 1');
       const where = filters.join(' AND ');
       const [count] = await rows(pool, `SELECT COUNT(*) AS total FROM inventario_partidas p${estado === 'diferencias' ? joinCatalog : ''} WHERE ${where}`, parameters);
-      const expected = user.rol === 'admin' ? `, ${stock} AS existencia, p.cantidad - ${stock} AS diferencia` : '';
+      const expected = user.rol === 'admin'
+        ? `, ${stock} AS existencia, p.cantidad - ${stock} AS diferencia, ${verifiedAtSql} AS verificado_en, ${verifiedBySql} AS verificado_por`
+        : '';
+      const orderParams = [];
+      let searchOrder = '';
+      if (term) {
+        const codeNoZero = strippedDigits || term;
+        searchOrder = `CASE
+          WHEN p.codigo_barras = ? OR p.clave_sicar = ? THEN 0
+          WHEN TRIM(LEADING '0' FROM COALESCE(p.codigo_barras, '')) = ? OR TRIM(LEADING '0' FROM p.clave_sicar) = ? THEN 1
+          WHEN p.codigo_barras LIKE ? OR p.clave_sicar LIKE ? THEN 2
+          WHEN p.codigo_barras LIKE ? OR p.clave_sicar LIKE ? THEN 3
+          WHEN p.descripcion LIKE ? THEN 4
+          ELSE 5
+        END, `;
+        orderParams.push(term, term, codeNoZero, codeNoZero, `${term}%`, `${term}%`, `%${term}%`, `%${term}%`, `${term}%`);
+      }
+      const selectParams = [
+        ...(user.rol === 'admin' ? [assignmentId] : []),
+        ...parameters,
+        ...orderParams,
+        pageLimit,
+        pageOffset,
+      ];
       const products = await rows(pool, `SELECT p.id, p.clave_sicar, p.codigo_barras, p.descripcion, p.cantidad, p.observacion, p.version,
         p.reconteo_pendiente, p.reconteo_nota, p.contado_en, p.validado_por, p.cero_completado_por,
         COALESCE((SELECT m.cantidad_nueva FROM inventario_movimientos m WHERE m.partida_id = p.id AND m.tipo = 'conteo'
           AND m.deshecho = 0 AND m.cantidad_nueva IS NOT NULL ORDER BY m.id LIMIT 1), p.cantidad) AS cantidad_inicial${expected},
         f.id AS foto_id, f.mime AS foto_mime, f.bytes AS foto_bytes, f.creado_en AS foto_creado_en
-        FROM inventario_partidas p${joinCatalog} LEFT JOIN inventario_fotografias f ON f.id = (SELECT MAX(fi.id) FROM inventario_fotografias fi WHERE fi.clave_sicar = p.clave_sicar)
-        WHERE ${where} ORDER BY ${orden === 'id' ? 'p.id' : 'p.reconteo_pendiente DESC, p.cantidad IS NOT NULL, p.contado_en, p.id'} LIMIT ? OFFSET ?`, [...parameters, pageLimit, pageOffset]);
+        FROM inventario_partidas p${joinCatalog}${adminVerJoins} LEFT JOIN inventario_fotografias f ON f.id = (SELECT MAX(fi.id) FROM inventario_fotografias fi WHERE fi.clave_sicar = p.clave_sicar)
+        WHERE ${where} ORDER BY ${searchOrder}${orden === 'id' ? 'p.id' : 'p.reconteo_pendiente DESC, p.cantidad IS NOT NULL, p.contado_en, p.id'} LIMIT ? OFFSET ?`, selectParams);
       return {
         asignacion: assignmentFields(assignment), total: Number(count.total), puede_subir_fotos: user.rol === 'admin' || Boolean(Number(assignment.puede_subir_fotos)),
         productos: products.map((row) => {
           const validated = countValidated(row, assignment.estado);
           const product = { id: Number(row.id), clave_sicar: row.clave_sicar, codigo_barras: row.codigo_barras, descripcion: row.descripcion,
             cantidad: row.cantidad === null ? null : Number(row.cantidad), observacion: row.observacion, version: Number(row.version),
-            ...numberFields(row, ['cantidad_inicial']), contado_en: row.contado_en,
+            ...numberFields(row, ['cantidad_inicial']), contado_en: serializeTimestamp(row.contado_en),
             reconteo_pendiente: Number(row.reconteo_pendiente || 0), reconteo_nota: row.reconteo_nota ?? null, foto: photoFields(row) };
           return user.rol === 'admin'
-            ? { ...product, validado: validated, cero_completado: validated && Number(row.cantidad) === 0, ...numberFields(row, ['existencia', 'diferencia']) }
+            ? {
+                ...product,
+                validado: validated,
+                cero_completado: validated && Number(row.cantidad) === 0,
+                verificado_en: validated ? serializeTimestamp(row.verificado_en) : null,
+                verificado_por: validated ? (row.verificado_por ?? null) : null,
+                ...numberFields(row, ['existencia', 'diferencia']),
+              }
             : product;
         }),
       };
@@ -524,7 +564,13 @@ function createInventoryService({ pool = database } = {}) {
             tipo: 'validacion',
           });
         }
-        return { id: itemId, version, validado: true };
+        return {
+          id: itemId,
+          version,
+          validado: true,
+          verificado_en: new Date().toISOString(),
+          verificado_por: user.nombre || user.usuario || null,
+        };
       });
     },
 
@@ -908,10 +954,14 @@ function createInventoryService({ pool = database } = {}) {
         AND (p.descripcion LIKE ? OR f.clave_sicar LIKE ? OR p.codigo_barras LIKE ?)`;
       const params = [`%${term}%`, `%${term}%`, `%${term}%`];
       const [count] = await rows(pool, `SELECT COUNT(*) AS total FROM inventario_fotografias f JOIN inventario_partidas p ON p.id = f.partida_id WHERE ${where}`, params);
+      const photoOrder = term
+        ? 'CASE WHEN p.codigo_barras = ? OR f.clave_sicar = ? THEN 0 WHEN p.codigo_barras LIKE ? OR f.clave_sicar LIKE ? THEN 1 ELSE 2 END, '
+        : '';
+      const photoOrderParams = term ? [term, term, `${term}%`, `${term}%`] : [];
       const products = await rows(pool, `SELECT f.id, f.clave_sicar, p.descripcion, p.codigo_barras, u.nombre AS empleado, f.creado_en,
         f.id AS foto_id, f.mime AS foto_mime, f.bytes AS foto_bytes, f.creado_en AS foto_creado_en
         FROM inventario_fotografias f JOIN inventario_partidas p ON p.id = f.partida_id LEFT JOIN usuarios u ON u.id = f.usuario_id
-        WHERE ${where} ORDER BY f.id DESC LIMIT ? OFFSET ?`, [...params, Number(limit), Number(offset)]);
+        WHERE ${where} ORDER BY ${photoOrder}f.id DESC LIMIT ? OFFSET ?`, [...params, ...photoOrderParams, Number(limit), Number(offset)]);
       return { total: Number(count.total), productos: products.map((row) => ({ id: Number(row.id), clave_sicar: row.clave_sicar, descripcion: row.descripcion,
         codigo_barras: row.codigo_barras, empleado: row.empleado, creado_en: row.creado_en, foto: photoFields(row) })) };
     },
