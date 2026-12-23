@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, inventoryStates, normalizeSearchText, quantity } from './inventoryUtils'
+import useInventoryLiveSync from './useInventoryLiveSync'
 import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
 
@@ -282,6 +283,7 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
     retry: false,
     refetchInterval: 15_000,
   })
+  useInventoryLiveSync(inventoryId, { enabled: !closed })
   const complete = useMutation({
     mutationFn: async () => (await api.post(`${baseUrl}/completar-ceros`)).data.data,
     onSuccess: () => client.invalidateQueries({ queryKey: ['inventario'] }),
@@ -306,7 +308,9 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
     }
     letterMap.set(letter, entry)
   }
-  const availableLetters = [...letterMap.values()].sort((left, right) => compareLetters(left.letter, right.letter))
+  const availableLetters = [...letterMap.values()]
+    .map((entry) => ({ ...entry, complete: entry.total > 0 && entry.validated >= entry.total }))
+    .sort((left, right) => Number(left.complete) - Number(right.complete) || compareLetters(left.letter, right.letter))
   const activeLetter = availableLetters.some((item) => item.letter === selectedLetter) ? selectedLetter : ''
   const zeroCount = [...uniqueProducts.values()].filter((product) => product.cantidad_actual === 0 && !product.cero_completado && !product.reconteo_pendiente).length
   const query = normalizeSearchText(search)
@@ -324,7 +328,9 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
   })
     .filter((group) => group.products.length)
     .sort((left, right) => (query ? left.bestRank - right.bestRank : 0) || left.index - right.index)
-  const assignments = (summary.letras || []).filter((letter) => letter.asignacion_id)
+  const assignments = (summary.letras || [])
+    .filter((letter) => letter.asignacion_id)
+    .sort((left, right) => Number(left.estado === 'aprobada') - Number(right.estado === 'aprobada') || compareLetters(left.letra, right.letra))
 
   function completeZeros() {
     if (actionPending.current) return
@@ -369,13 +375,12 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
           <span>Todas</span>
           <small>{totalValidated}/{uniqueProducts.size}</small>
         </Button>
-        {availableLetters.map(({ letter, total, validated }) => {
+        {availableLetters.map(({ letter, total, validated, complete }) => {
           const active = activeLetter === letter
-          const pending = total - validated
-          return <Button key={letter} type="button" size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active} className="inventory-review-letter-tab" onClick={() => setSelectedLetter(letter)}>
+          return <Button key={letter} type="button" size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active} title={complete ? `Letra ${letter} completa` : undefined} className={`inventory-review-letter-tab${complete ? ' is-complete' : ''}`} onClick={() => setSelectedLetter(letter)}>
             <span>Letra {letter}</span>
             <small>{validated}/{total}</small>
-            {pending === 0 && total > 0 && <Check aria-hidden="true" className="h-3.5 w-3.5" />}
+            {complete && <Check aria-hidden="true" className="h-3.5 w-3.5" />}
           </Button>
         })}
       </nav>}

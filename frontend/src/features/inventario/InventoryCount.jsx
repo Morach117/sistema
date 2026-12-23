@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import InventoryProductCard from './InventoryProductCard'
 import InventoryProductPhoto from './InventoryProductPhoto'
 import useInventoryAutosave from './useInventoryAutosave'
+import useInventoryLiveSync from './useInventoryLiveSync'
 import useInventoryPhotos from './useInventoryPhotos'
 import useInventoryValidation from './useInventoryValidation'
 import { writeInventoryCache } from './inventoryOffline'
@@ -85,6 +86,7 @@ export default function InventoryCount({ assignmentId, user, onBack, onAction, o
   const products = denied ? [] : query.data?.productos || []
   const total = Number(query.data?.total || 0)
   const closed = assignment?.inventario_estado === 'cerrado'
+  useInventoryLiveSync(assignment?.inventario_id, { enabled: isAdmin && !closed })
   const editable = !!assignment && !closed && (isAdmin || assignment.estado === 'pendiente')
   const percent = assignment ? Math.round(Number(assignment.contados) / (Number(assignment.total) || 1) * 100) : 0
   const offline = autosave.offline || query.data?._offline

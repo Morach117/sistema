@@ -278,17 +278,25 @@ function EmployeeLetterView({ assignmentId, summaryLetter, summary, letters, sel
       <progress className="inventory-progress" aria-label="Avance de todos mis productos" value={counted} max={total || 1} />
     </div>
     {letters.length > 1 && <nav aria-label="Mis letras asignadas" className="inventory-employee-letters">
-      {letters.map((letter) => {
+      {[...letters].sort((left, right) => {
+        const liveLeft = Number(left.asignacion_id) === Number(selectedId) && assignment ? assignment : left
+        const liveRight = Number(right.asignacion_id) === Number(selectedId) && assignment ? assignment : right
+        const completeLeft = liveLeft.estado !== 'pendiente' || (Number(liveLeft.total) > 0 && Number(liveLeft.contados) >= Number(liveLeft.total) && Number(liveLeft.reconteos || 0) === 0)
+        const completeRight = liveRight.estado !== 'pendiente' || (Number(liveRight.total) > 0 && Number(liveRight.contados) >= Number(liveRight.total) && Number(liveRight.reconteos || 0) === 0)
+        return Number(completeLeft) - Number(completeRight) || String(left.letra).localeCompare(String(right.letra), 'es-MX')
+      }).map((letter) => {
         const active = Number(letter.asignacion_id) === Number(selectedId)
         const live = active && assignment ? assignment : letter
         const recountCount = Number(live.reconteos || 0)
+        const complete = live.estado !== 'pendiente' || (Number(live.total) > 0 && Number(live.contados) >= Number(live.total) && recountCount === 0)
         return <Button key={letter.asignacion_id} type="button" variant={active ? 'default' : 'outline'} size="sm"
-          aria-pressed={active} disabled={busy}
-          className="inventory-employee-letter-tab"
+          aria-pressed={active} disabled={busy} title={complete ? `Letra ${letter.letra} completa` : undefined}
+          className={`inventory-employee-letter-tab${complete ? ' is-complete' : ''}`}
           onClick={() => onSelectLetter(letter.asignacion_id)}>
           <span>Letra {letter.letra}</span>
           <small>{Number(live.contados || 0)}/{Number(live.total || 0)}</small>
           {recountCount > 0 && <span className="inventory-employee-letter-recount" aria-label={`${recountCount} por volver a contar`}>{recountCount}</span>}
+          {complete && <Check aria-hidden="true" className="h-3.5 w-3.5" />}
         </Button>
       })}
     </nav>}

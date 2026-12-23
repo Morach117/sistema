@@ -122,22 +122,42 @@ function operationId(value) {
 }
 
 function createInventoryService({ pool = database } = {}) {
+  const bootId = randomUUID().slice(0, 8);
+  const changeVersions = new Map();
+  const txTouched = new WeakMap();
+
+  function touchInventory(inventoryId) {
+    const numericId = Number(inventoryId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return;
+    changeVersions.set(numericId, (changeVersions.get(numericId) || 0) + 1);
+  }
+
+  function noteInventory(connection, inventoryId) {
+    const set = txTouched.get(connection);
+    const numericId = Number(inventoryId);
+    if (set && Number.isSafeInteger(numericId) && numericId > 0) set.add(numericId);
+  }
+
   async function rows(connection, sql, parameters = []) {
     return (await connection.execute(sql, parameters))[0];
   }
 
   async function transaction(work) {
     let connection;
+    const touched = new Set();
     try {
       connection = await pool.getConnection();
+      txTouched.set(connection, touched);
       await connection.beginTransaction();
       const result = await work(connection);
       await connection.commit();
+      for (const inventoryId of touched) touchInventory(inventoryId);
       return result;
     } catch (error) {
       await rollbackTransaction(connection);
       throw error;
     } finally {
+      if (connection) txTouched.delete(connection);
       releaseConnection(connection);
     }
   }
@@ -146,6 +166,7 @@ function createInventoryService({ pool = database } = {}) {
     const [inventory] = await rows(connection, 'SELECT * FROM inventarios WHERE id = ? FOR UPDATE', [id]);
     if (!inventory) fail('La jornada de inventario no existe.', 404);
     if (requireOpen && inventory.estado !== 'abierto') fail('Esta jornada de inventario está cerrada.', 409);
+    noteInventory(connection, inventory.id);
     return inventory;
   }
 
@@ -483,6 +504,15 @@ function createInventoryService({ pool = database } = {}) {
       });
     },
 
+    reviewVersion({ id, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      return {
+        inventario_id: inventoryId,
+        version: `${bootId}:${changeVersions.get(inventoryId) || 0}`,
+      };
+    },
+
     async reviewCounts({ id, user }) {
       authorize(user, true);
       const inventoryId = positiveId(id);
@@ -739,6 +769,7 @@ function createInventoryService({ pool = database } = {}) {
         if (!products.length) fail('Todavía no hay productos aprobados para exportar.', 409);
         let batchId = null;
         if (tipo === 'nuevo') {
+          noteInventory(connection, inventoryId);
           await rows(connection, `UPDATE inventario_partidas SET exportado_version = version WHERE inventario_id = ?
             AND id IN (${products.map(() => '?').join(',')})`, [inventoryId, ...products.map((product) => product.id)]);
           batchId = randomUUID();

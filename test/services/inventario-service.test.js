@@ -468,3 +468,21 @@ test('open inventories compare against current cat_productos stock and freeze it
   assert.equal(closed.estado, 'cerrado');
   assert.ok(closing.calls.some(([sql]) => sql.includes('UPDATE inventario_partidas p') && sql.includes('SET p.existencia = c.existencia')));
 });
+
+test('reviewVersion bumps after committed inventory mutations and stays unchanged on rollbacks', async () => {
+  const counted = { ...item, cantidad: '2.00', version: 1, contado_por: employee.id };
+  const pool = database([
+    [counted], [inventory], [assignment], [counted], { affectedRows: 1 }, { insertId: 15 },
+    [counted], [inventory], [assignment], [{ ...counted, version: 9 }],
+  ]);
+  const service = createInventoryService({ pool });
+  const initial = service.reviewVersion({ id: 2, user: admin });
+  assert.match(initial.version, /:0$/);
+  await service.validateCount({ id: 4, version: 1, user: admin });
+  const afterCommit = service.reviewVersion({ id: 2, user: admin });
+  assert.match(afterCommit.version, /:1$/);
+  assert.notEqual(afterCommit.version, initial.version);
+  await assert.rejects(service.validateCount({ id: 4, version: 1, user: admin }), { status: 409 });
+  assert.equal(service.reviewVersion({ id: 2, user: admin }).version, afterCommit.version);
+  assert.throws(() => service.reviewVersion({ id: 2, user: employee }), { status: 403 });
+});

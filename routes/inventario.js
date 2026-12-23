@@ -66,6 +66,10 @@ function createInventoryRouter({ service } = {}) {
   router.get('/:id/resumen', asyncHandler(async (req, res) => {
     res.json({ success: true, data: await inventory.summary({ id: req.params.id, user: req.user }) });
   }));
+  router.get('/:id/revision/cambios', requireAdmin, asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: await inventory.reviewVersion({ id: req.params.id, user: req.user }) });
+  }));
   router.get('/:id/revision', requireAdmin, asyncHandler(async (req, res) => {
     res.json({ success: true, data: await inventory.reviewCounts({ id: req.params.id, user: req.user }) });
   }));

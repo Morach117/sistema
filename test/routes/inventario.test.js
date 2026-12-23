@@ -199,6 +199,18 @@ test('export history and historical batch download routes are admin-only', async
   assert.deepEqual(XLSX.utils.sheet_to_json(workbook.Sheets['Inventario Completo']), [{ Codigo: '001234', Existencia: 4 }]);
 });
 
+test('revision live-change version endpoint is admin-only and disables caching', async () => {
+  let received;
+  const app = build({
+    reviewVersion(value) { received = value; return { inventario_id: 1, version: 'boot:5' }; },
+  });
+  await request(app).get('/api/inventario/1/revision/cambios').set('Authorization', `Bearer ${token()}`).expect(403);
+  const res = await request(app).get('/api/inventario/1/revision/cambios').set('Authorization', `Bearer ${token('admin', [])}`).expect(200);
+  assert.equal(received.id, '1');
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.deepEqual(res.body.data, { inventario_id: 1, version: 'boot:5' });
+});
+
 test('photo permission and gallery routes are admin-only and ignore spoofed authors', async () => {
   const calls = [];
   const app = build({ async photoPermissions(input) { calls.push(input); return []; }, async setPhotoPermission(input) { calls.push(input); return {}; }, async photos(input) { calls.push(input); return { total: 0, productos: [] }; } });

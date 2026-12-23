@@ -39,6 +39,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.inventory-review-letter-tab.is-complete:not([aria-pressed="true"]) {
+  border-color: hsl(var(--success) / .45);
+  background: hsl(var(--success) / .08);
+  color: hsl(var(--foreground));
+}
+
 .inventory-review-search {
   display: grid;
   gap: .375rem;

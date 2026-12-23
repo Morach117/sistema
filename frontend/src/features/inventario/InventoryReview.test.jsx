@@ -324,6 +324,40 @@ it('ranks exact barcode matches first ahead of partial matches and records verif
   expect(screen.queryByText(/Pendiente/)).toBeNull()
 })
 
+it('moves completed letters to the end and automatically hides products validated on another device', async () => {
+  let changeVersion = 'boot:1'
+  let otherDeviceValidated = false
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, ({ url }) => {
+    if (url.endsWith('/revision/cambios')) return { inventario_id: 1, version: changeVersion }
+    return {
+      usuarios: [{
+        id: 10, nombre: 'María', total: 3,
+        productos: [
+          { id: 1, letra: 'A', descripcion: 'Abatelengua', cantidad: 2, cantidad_actual: 2, contado_por: 10, cantidad_inicial: 2, existencia: 2, diferencia: 0, asignacion_id: 7, version: 1, validado: true, contado_en: '2026-12-23T15:00:00.000Z', verificado_en: '2026-12-23T15:10:00.000Z', verificado_por: 'Admin' },
+          { id: 2, letra: 'B', descripcion: 'Bolígrafo', cantidad: 4, cantidad_actual: 4, contado_por: 10, cantidad_inicial: 4, existencia: 4, diferencia: 0, asignacion_id: 8, version: 1, validado: otherDeviceValidated, contado_en: '2026-12-23T15:05:00.000Z', verificado_en: otherDeviceValidated ? '2026-12-23T16:00:00.000Z' : null, verificado_por: otherDeviceValidated ? 'Admin 2' : null },
+          { id: 3, letra: 'C', descripcion: 'Cuaderno', cantidad: 6, cantidad_actual: 6, contado_por: 10, cantidad_inicial: 6, existencia: 6, diferencia: 0, asignacion_id: 9, version: 1, validado: false, contado_en: '2026-12-23T15:08:00.000Z' },
+        ],
+      }],
+    }
+  })
+
+  await screen.findByText('Bolígrafo')
+  const letterNav = screen.getByRole('navigation', { name: 'Filtrar revisión por letra' })
+  const letterOrder = () => within(letterNav).getAllByRole('button').map((button) => button.textContent)
+  // Letter A is already complete (1/1), so it must appear at the END behind B and C
+  expect(letterOrder()).toEqual(['Todas1/3', 'Letra B0/1', 'Letra C0/1', 'Letra A1/1'])
+  expect(within(letterNav).getByRole('button', { name: /Letra A/ })).toHaveClass('is-complete')
+
+  // Another device validates Bolígrafo (Letter B) -> changeVersion increments and triggers automatic refresh
+  otherDeviceValidated = true
+  changeVersion = 'boot:2'
+  document.dispatchEvent(new Event('visibilitychange'))
+
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Validar conteo de Bolígrafo' })).toBeNull())
+  expect(letterOrder()).toEqual(['Todas2/3', 'Letra C0/1', 'Letra A1/1', 'Letra B1/1'])
+  expect(screen.getByText('Ya validados y atendidos (2)')).toBeVisible()
+})
+
 it('hides quantity modification when the inventory is closed', async () => {
   setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'cerrado' } }} />, () => ({
     usuarios: [{

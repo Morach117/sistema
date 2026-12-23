@@ -36,6 +36,7 @@
 .inventory-employee-letters { display: flex; flex-wrap: wrap; gap: .5rem; }
 .inventory-employee-letter-tab { gap: .375rem; }
 .inventory-employee-letter-tab small { opacity: .8; font-variant-numeric: tabular-nums; }
+.inventory-employee-letter-tab.is-complete:not([aria-pressed="true"]) { border-color: hsl(var(--success) / .45); background: hsl(var(--success) / .08); color: hsl(var(--foreground)); }
 .inventory-employee-letter-recount { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 .3rem; border-radius: 999px; background: hsl(var(--warning)); color: hsl(var(--warning-foreground, 0 0% 100%)); font-size: .75rem; font-weight: 700; }
 .inventory-employee-filters { display: flex; flex-wrap: wrap; gap: .375rem; }
 .inventory-employee-page-bar { display: flex; align-items: center; justify-content: space-between; }
