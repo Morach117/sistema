@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, inventoryStates, normalizeSearchText, quantity } from './inventoryUtils'
+import InventoryBarcodeScanner from './InventoryBarcodeScanner'
 import useInventoryLiveSync from './useInventoryLiveSync'
 import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
@@ -384,7 +385,16 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
           </Button>
         })}
       </nav>}
-      {people.length > 0 && <label className="inventory-review-search"><span>Buscar empleado o producto</span><span className="inventory-review-search-field"><Search aria-hidden="true" className="h-4 w-4" /><input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} /></span></label>}
+      {people.length > 0 && <div className="inventory-review-search-row">
+        <label className="inventory-review-search">
+          <span>Buscar empleado o producto</span>
+          <span className="inventory-review-search-field">
+            <Search aria-hidden="true" className="h-4 w-4" />
+            <input type="search" className={inventoryField} value={search} onChange={(event) => setSearch(event.target.value)} />
+          </span>
+        </label>
+        <InventoryBarcodeScanner onDetected={(code) => { setSelectedLetter(''); setSearch(code) }} />
+      </div>}
       {review.data && !groups.length && <p className="inventory-empty">{query ? (activeLetter ? `No encontramos productos en la letra ${activeLetter} con esa búsqueda.` : 'No encontramos empleados ni productos con esa búsqueda.') : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
       <div className="inventory-review-layout">
         {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} searchQuery={search} closed={closed} onAction={onAction} />)}
