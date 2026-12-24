@@ -121,6 +121,51 @@ function operationId(value) {
   return value.toLowerCase();
 }
 
+const syncMissingProductsSql = `INSERT INTO inventario_partidas
+  (inventario_id, letra, clave_sicar, codigo_barras, descripcion, existencia)
+  SELECT ?, COALESCE(NULLIF(UPPER(LEFT(TRIM(c.descripcion), 1)), ''), '#'), c.clave_sicar,
+    c.codigo_barras, COALESCE(c.descripcion, ''), COALESCE(c.existencia, 0)
+  FROM cat_productos c
+  WHERE NOT EXISTS (
+    SELECT 1 FROM inventario_partidas p
+    WHERE p.inventario_id = ? AND p.clave_sicar = c.clave_sicar COLLATE utf8mb4_general_ci
+  )`;
+
+const reopenAssignmentsWithUncountedSql = `UPDATE inventario_asignaciones a
+  SET a.estado = 'pendiente', a.enviado_en = NULL, a.revisado_en = NULL, a.revisado_por = NULL
+  WHERE a.inventario_id = ? AND a.estado <> 'pendiente'
+    AND EXISTS (
+      SELECT 1 FROM inventario_partidas p
+      WHERE p.inventario_id = a.inventario_id AND p.letra = a.letra AND p.cantidad IS NULL
+    )`;
+
+async function syncOpenInventoriesWithCatalog(pool = database) {
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    const [openInventories] = await connection.execute("SELECT id FROM inventarios WHERE estado = 'abierto'");
+    if (!openInventories.length) return { jornadas: 0, agregados: 0 };
+    let agregados = 0;
+    await connection.beginTransaction();
+    for (const row of openInventories) {
+      const inventoryId = Number(row.id);
+      const [inserted] = await connection.execute(syncMissingProductsSql, [inventoryId, inventoryId]);
+      const added = Number(inserted?.affectedRows || 0);
+      agregados += added;
+      if (added > 0) {
+        await connection.execute(reopenAssignmentsWithUncountedSql, [inventoryId]);
+      }
+    }
+    await connection.commit();
+    return { jornadas: openInventories.length, agregados };
+  } catch (error) {
+    await rollbackTransaction(connection);
+    throw error;
+  } finally {
+    releaseConnection(connection);
+  }
+}
+
 function createInventoryService({ pool = database } = {}) {
   const bootId = randomUUID().slice(0, 8);
   const changeVersions = new Map();
@@ -253,6 +298,20 @@ function createInventoryService({ pool = database } = {}) {
             codigo_barras, COALESCE(descripcion, ''), COALESCE(existencia, 0) FROM cat_productos`, [result.insertId]);
         if (!snapshot.affectedRows) fail('El catálogo no tiene productos para inventariar.', 409);
         return { id: Number(result.insertId) };
+      });
+    },
+
+    async syncCatalog({ id, user }) {
+      authorize(user, true);
+      const inventoryId = positiveId(id);
+      return transaction(async (connection) => {
+        await lockInventory(connection, inventoryId, true);
+        const inserted = await rows(connection, syncMissingProductsSql, [inventoryId, inventoryId]);
+        const agregados = Number(inserted?.affectedRows || 0);
+        if (agregados > 0) {
+          await rows(connection, reopenAssignmentsWithUncountedSql, [inventoryId]);
+        }
+        return { id: inventoryId, agregados };
       });
     },
 
@@ -1032,4 +1091,4 @@ function createInventoryService({ pool = database } = {}) {
   };
 }
 
-module.exports = { createInventoryService };
+module.exports = { createInventoryService, syncOpenInventoriesWithCatalog };

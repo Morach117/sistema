@@ -1,7 +1,15 @@
-import { ArrowRight, ClipboardCheck, RotateCcw, UserRound } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, ClipboardCheck, RefreshCw, RotateCcw, UserRound } from 'lucide-react'
+import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { inventoryError } from './inventoryUtils'
 
-export default function InventoryOverview({ summary, onNavigate }) {
+export default function InventoryOverview({ summary, onNavigate, onSynced }) {
+  const [syncing, setSyncing] = useState(false)
+  const [syncMessage, setSyncMessage] = useState('')
+  const [syncError, setSyncError] = useState(null)
+  const inventoryId = summary?.inventario?.id
+  const closed = summary?.inventario?.estado === 'cerrado'
   const letters = summary.letras || []
   const total = letters.reduce((sum, row) => sum + Number(row.total || 0), 0)
   const counted = letters.reduce((sum, row) => sum + Number(row.contados || 0), 0)
@@ -19,11 +27,33 @@ export default function InventoryOverview({ summary, onNavigate }) {
     people.set(letter.usuario_id, person)
   }
   const percent = total ? Math.round(counted / total * 100) : 0
+
+  async function syncCatalog() {
+    if (!inventoryId || closed || syncing) return
+    setSyncing(true)
+    setSyncError(null)
+    setSyncMessage('')
+    try {
+      const result = (await api.post(`/api/inventario/${inventoryId}/sincronizar-catalogo`, {})).data.data
+      const added = Number(result?.agregados || 0)
+      setSyncMessage(added > 0
+        ? `Se agregaron ${added} ${added === 1 ? 'producto nuevo' : 'productos nuevos'} del catálogo a esta jornada.`
+        : 'La jornada ya tiene todos los productos actuales del catálogo.')
+      onSynced?.()
+    } catch (failure) {
+      setSyncError(failure)
+    } finally {
+      setSyncing(false)
+    }
+  }
+
   return <section className="grid gap-5" aria-label="Resumen del equipo">
     <div className="inventory-dashboard-progress workspace-panel">
       <div><p className="workspace-eyebrow">Avance de la jornada</p><h2>{percent}%</h2><p>{counted.toLocaleString('es-MX')} de {total.toLocaleString('es-MX')} productos contados</p></div>
-      <div className="inventory-dashboard-progress-detail"><progress aria-label="Avance global" value={counted} max={total || 1} className="inventory-progress" /><p>El avance incluye los conteos recibidos por el servidor.</p><Button variant="outline" onClick={() => onNavigate('revision')}>Revisar conteos<ArrowRight aria-hidden="true" className="h-4 w-4" /></Button></div>
+      <div className="inventory-dashboard-progress-detail"><progress aria-label="Avance global" value={counted} max={total || 1} className="inventory-progress" /><p>El avance incluye los conteos recibidos por el servidor.</p><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => onNavigate('revision')}>Revisar conteos<ArrowRight aria-hidden="true" className="h-4 w-4" /></Button>{!closed && inventoryId && <Button type="button" variant="outline" className="gap-2" disabled={syncing} onClick={syncCatalog}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />{syncing ? 'Sincronizando…' : 'Sincronizar catálogo'}</Button>}</div></div>
     </div>
+    {syncMessage && <p role="status" className="inventory-note text-sm">{syncMessage}</p>}
+    {syncError && <p role="alert" className="inventory-note text-sm text-destructive">{inventoryError(syncError)}</p>}
     <dl className="inventory-metrics">
       <div><dt>Faltan por contar</dt><dd>{Math.max(0, total - counted).toLocaleString('es-MX')}</dd></div>
       <div><dt>Letras para revisar</dt><dd>{reviewing}</dd></div>

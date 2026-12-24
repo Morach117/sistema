@@ -486,3 +486,14 @@ test('reviewVersion bumps after committed inventory mutations and stays unchange
   assert.equal(service.reviewVersion({ id: 2, user: admin }).version, afterCommit.version);
   assert.throws(() => service.reviewVersion({ id: 2, user: employee }), { status: 403 });
 });
+
+test('syncCatalog inserts only missing catalog products into an open inventory and reopens affected assignments', async () => {
+  const pool = database([[inventory], { affectedRows: 5 }, { affectedRows: 1 }]);
+  const result = await createInventoryService({ pool }).syncCatalog({ id: 2, user: admin });
+  assert.deepEqual(result, { id: 2, agregados: 5 });
+  assert.ok(pool.calls.some(([sql]) => sql.includes('INSERT INTO inventario_partidas') && sql.includes('NOT EXISTS')));
+  assert.ok(pool.calls.some(([sql]) => sql.includes('UPDATE inventario_asignaciones')));
+  const closed = database([[{ ...inventory, estado: 'cerrado' }]]);
+  await assert.rejects(createInventoryService({ pool: closed }).syncCatalog({ id: 2, user: admin }), { status: 409 });
+  await assert.rejects(createInventoryService({ pool: database() }).syncCatalog({ id: 2, user: employee }), { status: 403 });
+});

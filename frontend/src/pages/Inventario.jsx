@@ -124,7 +124,7 @@ function InventoryWorkspace({ user, zeroPage }) {
           {summary.error && <div role="alert" className="inventory-empty text-sm text-destructive"><p>{inventoryError(summary.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => summary.refetch()}>Reintentar inventario</Button></div>}
           {summary.data && (!summary.error || (!isAdmin && ![403, 404].includes(summary.error?.response?.status))) && <>
             {view === 'conteo' && <InventoryEmployeeCount key={`${user.id}:${selectedId}`} summary={summary.data} user={user} onAction={setAction} onPendingChange={setCapturePending} />}
-            {view === 'resumen' && <InventoryOverview summary={summary.data} onNavigate={navigate} />}
+            {view === 'resumen' && <InventoryOverview summary={summary.data} onNavigate={navigate} onSynced={() => client.invalidateQueries({ queryKey: ['inventario'] })} />}
             {view === 'asignar' && <InventoryLetters key={selectedId} summary={summary.data} />}
             {view === 'revision' && <InventoryReview key={selectedId} inventoryId={selectedId} summary={summary.data} onAction={setAction} onOpenAssignment={setAssignmentId} />}
             {view === 'fotografias' && <InventoryPhotos />}

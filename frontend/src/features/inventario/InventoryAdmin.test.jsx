@@ -18,14 +18,24 @@ const summary = {
   ], exportacion: { nuevos: 2, total: 6 },
 }
 
-it('shows actual global and employee progress, unassigned products and recounts', () => {
-  render(<InventoryOverview summary={summary} onNavigate={vi.fn()} />)
+it('shows actual global and employee progress, unassigned products, recounts, and syncs new catalog products', async () => {
+  const synced = vi.fn()
+  const posts = []
+  api.defaults.adapter = async (config) => {
+    posts.push({ method: config.method, url: config.url })
+    return { config, status: 200, headers: {}, data: { success: true, data: { id: 1, agregados: 3 } } }
+  }
+  render(<InventoryOverview summary={summary} onNavigate={vi.fn()} onSynced={synced} />)
   expect(screen.getByText('50%')).toBeVisible()
   expect(screen.getByText('83%')).toBeVisible()
   expect(screen.getByText('María')).toBeVisible()
   expect(screen.getByText('C, P')).toBeVisible()
   expect(screen.getByText('4 productos sin responsable')).toBeVisible()
   expect(screen.getByText('1 producto para reconteo')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Sincronizar catálogo' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Se agregaron 3 productos nuevos del catálogo a esta jornada.')
+  expect(posts).toEqual([{ method: 'post', url: '/api/inventario/1/sincronizar-catalogo' }])
+  expect(synced).toHaveBeenCalledOnce()
 })
 
 it('explains separate new and accumulated exports and prevents empty new download', () => {

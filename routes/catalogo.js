@@ -12,6 +12,8 @@ const {
     parseCatalogWorkbook,
     saveCatalogProducts
 } = require('../services/catalog-import');
+const { syncOpenInventoriesWithCatalog } = require('../services/inventario-service');
+const { log } = require('../utils/logger');
 
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
@@ -76,11 +78,19 @@ router.post('/importar', authorize({ module: 'catalogo', action: 'write' }), req
         }
         const parsed = parseCatalogWorkbook(req.file.buffer, req.file.originalname);
         const result = await saveCatalogProducts({ pool, products: parsed.products });
-        await logAudit(req.user?.id, 'IMPORTAR_CATALOGO', `Importó ${result.imported} productos de ${req.file.originalname}`, req.requestId);
+        let inventarioAgregados = 0;
+        try {
+            const synced = await syncOpenInventoriesWithCatalog(pool);
+            inventarioAgregados = synced.agregados;
+        } catch (syncError) {
+            log('warn', 'No se pudo sincronizar automáticamente el catálogo con las jornadas abiertas de inventario', { error: syncError?.message });
+        }
+        await logAudit(req.user?.id, 'IMPORTAR_CATALOGO', `Importó ${result.imported} productos de ${req.file.originalname}${inventarioAgregados ? ` (+${inventarioAgregados} a inventario abierto)` : ''}`, req.requestId);
         return res.json({
             success: true,
             data: {
                 ...result,
+                inventario_agregados: inventarioAgregados,
                 sheetName: parsed.sheetName,
                 headerRow: parsed.headerRow
             }

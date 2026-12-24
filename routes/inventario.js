@@ -140,6 +140,9 @@ function createInventoryRouter({ service } = {}) {
   router.post('/:id/reabrir', write, requireAdmin, asyncHandler(async (req, res) => {
     res.json({ success: true, data: await inventory.reopen({ id: req.params.id, user: req.user }) });
   }));
+  router.post('/:id/sincronizar-catalogo', write, requireAdmin, asyncHandler(async (req, res) => {
+    res.json({ success: true, data: await inventory.syncCatalog({ id: req.params.id, user: req.user }) });
+  }));
   return router;
 }
 

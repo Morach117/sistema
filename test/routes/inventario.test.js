@@ -211,6 +211,17 @@ test('revision live-change version endpoint is admin-only and disables caching',
   assert.deepEqual(res.body.data, { inventario_id: 1, version: 'boot:5' });
 });
 
+test('syncing catalog into an open inventory is admin-only', async () => {
+  let received;
+  const app = build({
+    async syncCatalog(value) { received = value; return { id: 1, agregados: 4 }; },
+  });
+  await request(app).post('/api/inventario/1/sincronizar-catalogo').set('Authorization', `Bearer ${token()}`).expect(403);
+  const res = await request(app).post('/api/inventario/1/sincronizar-catalogo').set('Authorization', `Bearer ${token('admin', [])}`).expect(200);
+  assert.equal(received.id, '1');
+  assert.deepEqual(res.body.data, { id: 1, agregados: 4 });
+});
+
 test('photo permission and gallery routes are admin-only and ignore spoofed authors', async () => {
   const calls = [];
   const app = build({ async photoPermissions(input) { calls.push(input); return []; }, async setPhotoPermission(input) { calls.push(input); return {}; }, async photos(input) { calls.push(input); return { total: 0, productos: [] }; } });
