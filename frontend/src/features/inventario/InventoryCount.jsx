@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'use-debounce'
-import { ArrowLeft, CheckCheck, CloudCheck, RefreshCw, RotateCcw, Search, Send, Undo2, WifiOff } from 'lucide-react'
+import { ArrowLeft, CheckCheck, CloudCheck, Eye, EyeOff, RefreshCw, RotateCcw, Search, Send, Undo2, WifiOff } from 'lucide-react'
 import api from '@/lib/api'
 import { readSession } from '@/auth/session'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import InventoryProductPhoto from './InventoryProductPhoto'
 import useInventoryAutosave from './useInventoryAutosave'
 import useInventoryLiveSync from './useInventoryLiveSync'
 import useInventoryPhotos from './useInventoryPhotos'
+import useInventoryPrivacy from './useInventoryPrivacy'
 import useInventoryValidation from './useInventoryValidation'
 import { writeInventoryCache } from './inventoryOffline'
 import { loadInventoryProducts, preloadInventoryProducts, updateInventoryProductCache } from './inventoryProductCache'
@@ -34,6 +35,7 @@ export default function InventoryCount({ assignmentId, user, onBack, onAction, o
   const [accessDenied, setAccessDenied] = useState(false)
   const client = useQueryClient()
   const validation = useInventoryValidation()
+  const { hidden: hideAmounts, toggle: toggleHideAmounts } = useInventoryPrivacy()
   async function applySaved(result) {
     const previous = client.getQueriesData({ queryKey: ['inventario', 'productos', assignmentId] }).flatMap(([, data]) => data?.productos || []).filter((product) => Number(product.id) === Number(result.id)).sort((left, right) => Number(right.version) - Number(left.version))[0]
     if (previous && Number(result.version) < Number(previous.version)) {
@@ -157,7 +159,7 @@ export default function InventoryCount({ assignmentId, user, onBack, onAction, o
   }
   return (
     <section className={`inventory-count-view grid min-w-0 gap-5 ${!isAdmin ? 'inventory-employee-count' : ''}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3"><Button type="button" variant="outline" className="gap-2" onClick={onBack} disabled={busy}><ArrowLeft aria-hidden="true" className="h-4 w-4" />{isAdmin ? 'Volver a revisión' : 'Volver a mis letras'}</Button><Button type="button" variant="ghost" className="gap-2" disabled={busy || query.isFetching} onClick={() => query.refetch()}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} />Actualizar</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><Button type="button" variant="outline" className="gap-2" onClick={onBack} disabled={busy}><ArrowLeft aria-hidden="true" className="h-4 w-4" />{isAdmin ? 'Volver a revisión' : 'Volver a mis letras'}</Button><div className="flex flex-wrap items-center gap-2">{isAdmin && <Button type="button" variant={hideAmounts ? 'default' : 'outline'} aria-pressed={hideAmounts} className="gap-2" onClick={toggleHideAmounts}>{hideAmounts ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}{hideAmounts ? 'Mostrar cantidades' : 'Ocultar cantidades'}</Button>}<Button type="button" variant="ghost" className="gap-2" disabled={busy || query.isFetching} onClick={() => query.refetch()}><RefreshCw aria-hidden="true" className={`h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} />Actualizar</Button></div></div>
       {assignment && <>
         <div className="inventory-count-overview"><div className="inventory-count-heading"><span className="inventory-initial">{assignment.letra}</span><div className="min-w-0 flex-1"><p className="workspace-eyebrow">{isAdmin ? 'Revisión de productos' : 'Tu letra asignada'}</p><h2 className="text-xl font-semibold">{isAdmin ? 'Revisar letra' : 'Contar letra'} {assignment.letra}</h2><p className="mt-1 break-words text-sm text-muted-foreground">{assignment.empleado} · {assignment.contados} de {assignment.total} productos</p><span className={`inventory-status inventory-status-${assignment.estado} mt-2`}>{inventoryStates[assignment.estado] || assignment.estado}</span></div><div className="inventory-count-progress-number"><strong>{percent}%</strong><span>de avance</span></div></div>
         <progress aria-label="Avance de esta letra" className="inventory-progress mt-4" value={Number(assignment.contados)} max={Number(assignment.total) || 1} /><p className="mt-2 text-sm text-muted-foreground">{Math.max(0, Number(assignment.total) - Number(assignment.contados))} por contar{Number(assignment.reconteos) > 0 ? ` · ${assignment.reconteos} para volver a contar` : ''}</p></div>
@@ -179,7 +181,7 @@ export default function InventoryCount({ assignmentId, user, onBack, onAction, o
       {!query.isLoading && <>
         <div className="grid gap-4">{products.map((product, index) => {
           const validatingProduct = validation.variables?.id === product.id
-          return <InventoryProductCard key={product.id} number={page * PAGE_SIZE + index + 1} product={product} isAdmin={isAdmin} editable={editable} entry={autosave.entries[product.id]} locked={undoing || validation.isPending || (autosave.blocking && !autosave.entries[product.id])} onUpdate={autosave.update} onFlush={autosave.flush} onDiscard={autosave.discard} onRebase={autosave.rebase} onRecount={recount} onValidate={validate} validating={validatingProduct && validation.isPending} validationError={validatingProduct ? validation.error : null} onFocusChange={setFocusedProduct} photo={<InventoryProductPhoto product={product} canUpload={editable && !!query.data?.puede_subir_fotos} onUpload={photos.upload} disabled={photos.uploading} />} />
+          return <InventoryProductCard key={product.id} number={page * PAGE_SIZE + index + 1} product={product} isAdmin={isAdmin} hideAmounts={isAdmin && hideAmounts} editable={editable} entry={autosave.entries[product.id]} locked={undoing || validation.isPending || (autosave.blocking && !autosave.entries[product.id])} onUpdate={autosave.update} onFlush={autosave.flush} onDiscard={autosave.discard} onRebase={autosave.rebase} onRecount={recount} onValidate={validate} validating={validatingProduct && validation.isPending} validationError={validatingProduct ? validation.error : null} onFocusChange={setFocusedProduct} photo={<InventoryProductPhoto product={product} canUpload={editable && !!query.data?.puede_subir_fotos} onUpload={photos.upload} disabled={photos.uploading} />} />
         })}</div>
         {!isAdmin && editable && assignment && <Button type="button" className="gap-2 sm:justify-self-end" disabled={pending || busy || Number(assignment.total) === 0 || Number(assignment.contados) < Number(assignment.total)} onClick={() => onAction({ title: `Enviar letra ${assignment.letra} a revisión`, description: 'Confirma que ya contaste todos los productos. Después podrás consultar el resultado.', url: `/api/inventario/asignaciones/${assignmentId}/enviar`, payload: {}, submitLabel: 'Enviar a revisión' })}><Send aria-hidden="true" className="h-4 w-4" />Enviar a revisión</Button>}
         {!products.length && !query.error && <div className="inventory-empty"><h3 className="font-semibold">Sin productos para este filtro</h3><p className="mt-2 text-sm text-muted-foreground">Prueba otra búsqueda o elige Todos.</p></div>}

@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCheck, ChevronDown, Clock, Pencil, RotateCcw, Search, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, Clock, Eye, EyeOff, Pencil, RotateCcw, Search, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, inventoryStates, normalizeSearchText, quantity } from './inventoryUtils'
 import InventoryBarcodeScanner from './InventoryBarcodeScanner'
 import useInventoryLiveSync from './useInventoryLiveSync'
+import useInventoryPrivacy from './useInventoryPrivacy'
 import useInventoryValidation from './useInventoryValidation'
 import '@/styles/inventory-review.css'
 
@@ -43,7 +44,7 @@ function reviewProductPriority(product, personId) {
   return 2
 }
 
-function ReviewProduct({ product, personId, closed, onAction }) {
+function ReviewProduct({ product, personId, closed, hideAmounts, onAction }) {
   const heading = useRef(null)
   const editInput = useRef(null)
   const validating = useRef(false)
@@ -55,7 +56,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   const [editError, setEditError] = useState(null)
   const recount = Boolean(product.reconteo_pendiente)
   const current = product.cantidad_actual != null && product.contado_por === personId
-  const difference = current && product.diferencia != null && Number(product.diferencia) !== 0
+  const difference = !hideAmounts && current && product.diferencia != null && Number(product.diferencia) !== 0
   const verified = !recount && Boolean(product.validado || product.cero_completado)
   const validated = current && verified
   const canAct = current && !recount && !closed && product.asignacion_id
@@ -67,6 +68,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   const status = recount ? 'Por volver a contar' : difference ? 'Con diferencia' : null
   const countedAt = formatInventoryDateTime(product.contado_en || history[history.length - 1]?.contado_en)
   const verifiedAt = formatInventoryDateTime(product.verificado_en)
+  const displayAmount = (value) => (hideAmounts ? '•••' : quantity(value))
 
   const saveQuantity = useMutation({
     mutationFn: async ({ cantidad, version }) => (await api.put(`/api/inventario/partidas/${product.id}`, {
@@ -99,7 +101,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   }, [closed, editing])
 
   function startEdit() {
-    setDraft(product.cantidad_actual == null ? '' : String(product.cantidad_actual))
+    setDraft(hideAmounts || product.cantidad_actual == null ? '' : String(product.cantidad_actual))
     setEditError(null)
     setEditing(true)
   }
@@ -167,10 +169,10 @@ function ReviewProduct({ product, personId, closed, onAction }) {
         </div>}
       </div>
       <dl className="inventory-review-quantities">
-        <div><dt>Sistema</dt><dd>{quantity(product.existencia)}</dd></div>
-        <div><dt>{current ? 'Contado' : 'Contó esta persona'}</dt><dd>{quantity(current ? product.cantidad_actual : product.cantidad)}</dd></div>
-        {showFirstCount && <div><dt>Primer conteo</dt><dd>{quantity(product.cantidad_inicial)}</dd></div>}
-        {!current && product.cantidad_actual != null && <div><dt>Conteo actual</dt><dd>{quantity(product.cantidad_actual)}</dd></div>}
+        <div><dt>Sistema</dt><dd className={hideAmounts ? 'is-masked' : undefined} aria-label={hideAmounts ? 'Cantidad oculta' : undefined}>{displayAmount(product.existencia)}</dd></div>
+        <div><dt>{current ? 'Contado' : 'Contó esta persona'}</dt><dd className={hideAmounts ? 'is-masked' : undefined} aria-label={hideAmounts ? 'Cantidad oculta' : undefined}>{displayAmount(current ? product.cantidad_actual : product.cantidad)}</dd></div>
+        {showFirstCount && <div><dt>Primer conteo</dt><dd className={hideAmounts ? 'is-masked' : undefined} aria-label={hideAmounts ? 'Cantidad oculta' : undefined}>{displayAmount(product.cantidad_inicial)}</dd></div>}
+        {!current && product.cantidad_actual != null && <div><dt>Conteo actual</dt><dd className={hideAmounts ? 'is-masked' : undefined} aria-label={hideAmounts ? 'Cantidad oculta' : undefined}>{displayAmount(product.cantidad_actual)}</dd></div>}
       </dl>
       {!editing && (canValidate || canEdit || canRecount) && <div className="inventory-review-product-actions">
         {canValidate && <Button type="button" className="inventory-review-row-action" onClick={validate} aria-disabled={validation.isPending} disabled={saveQuantity.isPending} aria-label={`${validation.isPending ? 'Validando conteo' : 'Validar conteo'} de ${product.descripcion}`}>
@@ -205,7 +207,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
           <summary>Conteos de esta persona ({history.length})</summary>
           <ol>{history.map((count, index) => {
             const countTime = formatInventoryDateTime(count.contado_en)
-            return <li key={`${count.contado_en}-${index}`}>{quantity(count.cantidad)}{countTime ? ` (${countTime})` : ''}</li>
+            return <li key={`${count.contado_en}-${index}`}>{displayAmount(count.cantidad)}{countTime ? ` (${countTime})` : ''}</li>
           })}</ol>
         </details>
       )}
@@ -213,7 +215,7 @@ function ReviewProduct({ product, personId, closed, onAction }) {
   )
 }
 
-function ReviewEmployee({ person, products, filtered, first, searching, searchQuery, closed, onAction }) {
+function ReviewEmployee({ person, products, filtered, first, searching, searchQuery, closed, hideAmounts, onAction }) {
   const [open, setOpen] = useState(first)
   const [visibleActive, setVisibleActive] = useState(VISIBLE_PRODUCTS)
   const [visibleDone, setVisibleDone] = useState(VISIBLE_PRODUCTS)
@@ -242,13 +244,13 @@ function ReviewEmployee({ person, products, filtered, first, searching, searchQu
       {open && <div className="inventory-review-employee-body">
         {searching && searchList.length > 0 && <>
           <ul className="inventory-review-products">
-            {searchList.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+            {searchList.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} hideAmounts={hideAmounts} onAction={onAction} />)}
           </ul>
           {visibleActive < searchList.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleActive((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({searchList.length - visibleActive})</Button>}
         </>}
         {!searching && activeProducts.length > 0 && <>
           <ul className="inventory-review-products">
-            {activeProducts.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+            {activeProducts.slice(0, visibleActive).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} hideAmounts={hideAmounts} onAction={onAction} />)}
           </ul>
           {visibleActive < activeProducts.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleActive((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({activeProducts.length - visibleActive})</Button>}
         </>}
@@ -260,7 +262,7 @@ function ReviewEmployee({ person, products, filtered, first, searching, searchQu
             </summary>
             {showDone && <div className="inventory-review-done-body">
               <ul className="inventory-review-products">
-                {doneProducts.slice(0, visibleDone).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} onAction={onAction} />)}
+                {doneProducts.slice(0, visibleDone).map((product) => <ReviewProduct key={product.id} product={product} personId={person.id} closed={closed} hideAmounts={hideAmounts} onAction={onAction} />)}
               </ul>
               {visibleDone < doneProducts.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisibleDone((count) => count + VISIBLE_PRODUCTS)}>Ver más validados ({doneProducts.length - visibleDone})</Button>}
             </div>}
@@ -274,6 +276,7 @@ function ReviewEmployee({ person, products, filtered, first, searching, searchQu
 export default function InventoryReview({ inventoryId, summary, onAction, onOpenAssignment }) {
   const [search, setSearch] = useState('')
   const [selectedLetter, setSelectedLetter] = useState('')
+  const { hidden: hideAmounts, toggle: toggleHideAmounts } = useInventoryPrivacy()
   const client = useQueryClient()
   const baseUrl = `/api/inventario/${inventoryId}`
   const closed = summary.inventario.estado === 'cerrado'
@@ -353,9 +356,15 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
     <section aria-labelledby="inventory-review-title" className="inventory-review-layout">
       <div className="inventory-review-header">
         <div><h2 id="inventory-review-title">Revisar conteos</h2><p>Consulta los productos contados por cada persona.</p></div>
-        <Button type="button" onClick={completeZeros} disabled={closed || !zeroCount || complete.isPending} className="inventory-review-row-action">
-          <CheckCheck aria-hidden="true" className="h-4 w-4" />{complete.isPending ? 'Guardando…' : `Completar productos en cero${zeroCount ? ` (${zeroCount})` : ''}`}
-        </Button>
+        <div className="inventory-review-header-actions">
+          <Button type="button" variant={hideAmounts ? 'default' : 'outline'} aria-pressed={hideAmounts} onClick={toggleHideAmounts} className="inventory-review-row-action">
+            {hideAmounts ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
+            {hideAmounts ? 'Mostrar cantidades' : 'Ocultar cantidades'}
+          </Button>
+          <Button type="button" onClick={completeZeros} disabled={closed || !zeroCount || complete.isPending} className="inventory-review-row-action">
+            <CheckCheck aria-hidden="true" className="h-4 w-4" />{complete.isPending ? 'Guardando…' : `Completar productos en cero${zeroCount ? ` (${zeroCount})` : ''}`}
+          </Button>
+        </div>
       </div>
       {complete.error && <p role="alert" className="inventory-note text-destructive">{inventoryError(complete.error)}</p>}
       {complete.isSuccess && <p role="status" className="inventory-review-confirmed">{complete.data.completados === 1 ? '1 producto quedó completado.' : `${complete.data.completados} productos quedaron completados.`} Consulta la lista en <Link to="/inventario/productos-en-cero">Productos en cero</Link>.</p>}
@@ -397,7 +406,7 @@ export default function InventoryReview({ inventoryId, summary, onAction, onOpen
       </div>}
       {review.data && !groups.length && <p className="inventory-empty">{query ? (activeLetter ? `No encontramos productos en la letra ${activeLetter} con esa búsqueda.` : 'No encontramos empleados ni productos con esa búsqueda.') : 'Aquí aparecerán los productos conforme el equipo guarde sus conteos.'}</p>}
       <div className="inventory-review-layout">
-        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} searchQuery={search} closed={closed} onAction={onAction} />)}
+        {groups.map(({ person, products }, index) => <ReviewEmployee key={`${person.id}:${activeLetter}:${query}`} person={person} products={products} filtered={Boolean(activeLetter || query)} first={!!query || !!activeLetter || index === 0} searching={!!query} searchQuery={search} closed={closed} hideAmounts={hideAmounts} onAction={onAction} />)}
       </div>
     </section>
   )

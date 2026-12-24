@@ -13,6 +13,7 @@ const clients = []
 afterEach(() => {
   cleanup()
   clients.splice(0).forEach((client) => client.clear())
+  localStorage.clear()
   api.defaults.adapter = adapter
 })
 
@@ -356,6 +357,42 @@ it('moves completed letters to the end and automatically hides products validate
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Validar conteo de Bolígrafo' })).toBeNull())
   expect(letterOrder()).toEqual(['Todas2/3', 'Letra C0/1', 'Letra A1/1', 'Letra B1/1'])
   expect(screen.getByText('Ya validados y atendidos (2)')).toBeVisible()
+})
+
+it('lets the administrator hide and restore counted and system quantities so nearby employees cannot see them', async () => {
+  setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, () => ({
+    usuarios: [{
+      id: 10, nombre: 'María', total: 1,
+      productos: [{
+        id: 3, letra: 'C', descripcion: 'Cuaderno profesional',
+        cantidad: 14, cantidad_actual: 14, contado_por: 10, cantidad_inicial: 9,
+        existencia: 27, diferencia: -13, asignacion_id: 8, version: 2,
+        conteos: [{ cantidad: 9, contado_en: '2026-12-23T15:00:00.000Z' }, { cantidad: 14, contado_en: '2026-12-23T15:30:00.000Z' }],
+      }],
+    }],
+  }))
+
+  await screen.findByText('Cuaderno profesional')
+  expect(screen.getByText('27')).toBeVisible()
+  expect(screen.getByText('14')).toBeVisible()
+  expect(screen.getByText('Con diferencia')).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultar cantidades' }))
+  expect(screen.getByRole('button', { name: 'Mostrar cantidades' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByText('27')).toBeNull()
+  expect(screen.queryByText('14')).toBeNull()
+  expect(screen.queryByText('9')).toBeNull()
+  expect(screen.queryByText('Con diferencia')).toBeNull()
+  expect(screen.getAllByText('•••').length).toBeGreaterThanOrEqual(3)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Modificar cantidad de Cuaderno profesional' }))
+  expect(screen.getByLabelText(/Nueva cantidad/)).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mostrar cantidades' }))
+  expect(screen.getByText('27')).toBeVisible()
+  expect(screen.getByText('14')).toBeVisible()
+  expect(screen.getByText('Con diferencia')).toBeVisible()
 })
 
 it('hides quantity modification when the inventory is closed', async () => {

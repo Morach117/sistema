@@ -5,6 +5,7 @@ import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { inventoryError, inventoryField, inventoryProductMatchRank, normalizeSearchText, quantity } from './inventoryUtils'
+import useInventoryPrivacy from './useInventoryPrivacy'
 import '@/styles/inventory-review.css'
 
 const VISIBLE_PRODUCTS = 30
@@ -14,6 +15,7 @@ export default function InventoryZeroProducts({ inventoryId, onAction }) {
   const [visible, setVisible] = useState(VISIBLE_PRODUCTS)
   const [selected, setSelected] = useState(null)
   const [message, setMessage] = useState('')
+  const { hidden: hideAmounts } = useInventoryPrivacy()
   const client = useQueryClient()
   const titleRef = useRef(null)
   const triggerRef = useRef(null)
@@ -86,8 +88,8 @@ export default function InventoryZeroProducts({ inventoryId, onAction }) {
             <span className={`inventory-review-badge${product.completo ? ' is-confirmed' : ''}`}>{product.completo ? 'Completado' : 'Pendiente de completar'}</span>
           </div>
           <dl className="inventory-review-quantities">
-            <div><dt>Conteo físico</dt><dd>{quantity(product.cantidad)}</dd></div>
-            <div><dt>Existencia actual</dt><dd>{quantity(product.existencia)}</dd></div>
+            <div><dt>Conteo físico</dt><dd>{hideAmounts ? '•••' : quantity(product.cantidad)}</dd></div>
+            <div><dt>Existencia actual</dt><dd>{hideAmounts ? '•••' : quantity(product.existencia)}</dd></div>
           </dl>
           <div className="inventory-review-product-actions">
             {!closed && onAction && product.version != null && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={remove.isPending} aria-label={`Pedir otro conteo de ${product.descripcion}`} onClick={(event) => requestRecount(product, event)}><RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo</Button>}

@@ -3,6 +3,7 @@ import { Check, Clock, Download, Eye, EyeOff, Files, History, PackageCheck, Penc
 import api from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { formatInventoryDateTime, inventoryError, inventoryField, inventoryProductMatchRank, normalizeSearchText, quantity } from './inventoryUtils'
+import useInventoryPrivacy from './useInventoryPrivacy'
 
 const VISIBLE_ROWS = 30
 const ORIGIN_LABELS = {
@@ -32,6 +33,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
   const exports = summary.exportacion || { nuevos: 0, total: 0 }
   const inventoryId = summary?.inventario?.id
   const closed = summary?.inventario?.estado === 'cerrado'
+  const { hidden: hideAmounts, toggle: toggleHideAmounts } = useInventoryPrivacy()
   const [previewType, setPreviewType] = useState(null)
   const [previewData, setPreviewData] = useState(null)
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -116,7 +118,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
 
   function startEdit(item) {
     setEditingItemId(item.id)
-    setDraftQuantity(item.cantidad == null ? '' : String(item.cantidad))
+    setDraftQuantity(hideAmounts || item.cantidad == null ? '' : String(item.cantidad))
     setEditError(null)
   }
 
@@ -224,7 +226,13 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
   }
 
   return <section className="grid gap-5" aria-label="Centro de descargas">
-    <div><h2 className="text-lg font-semibold">Descarga tus resultados</h2><p className="mt-1 text-sm text-muted-foreground">Cada producto que valides o apruebes en cero se suma automáticamente a tu lote nuevo y al inventario acumulado.</p></div>
+    <div className="inventory-review-header">
+      <div><h2 className="text-lg font-semibold">Descarga tus resultados</h2><p className="mt-1 text-sm text-muted-foreground">Cada producto que valides o apruebes en cero se suma automáticamente a tu lote nuevo y al inventario acumulado.</p></div>
+      <Button type="button" variant={hideAmounts ? 'default' : 'outline'} aria-pressed={hideAmounts} onClick={toggleHideAmounts} className="gap-2">
+        {hideAmounts ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
+        {hideAmounts ? 'Mostrar cantidades' : 'Ocultar cantidades'}
+      </Button>
+    </div>
     <div className="inventory-export-grid">{[
       { type: 'nuevo', title: 'Lote nuevo', icon: PackageCheck, amount: exports.nuevos, description: 'Productos validados y ceros aprobados que aún no has descargado.', note: 'Al descargarlo vuelve a 0 para tus siguientes validaciones. Si corriges un conteo, vuelve a validarlo para incluirlo.', label: 'Descargar lote nuevo' },
       { type: 'total', title: 'Inventario acumulado', icon: Files, amount: exports.total, description: 'Todo el inventario que has validado y aceptado en esta jornada, sin importar el día.', note: 'Puedes descargarlo de nuevo cuando necesites un respaldo completo.', label: 'Descargar todo lo aprobado' },
@@ -273,9 +281,9 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
                 </div>
               </div>
               <dl className="inventory-export-preview-quantities">
-                <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
-                <div><dt>Sistema</dt><dd>{quantity(item.existencia)}</dd></div>
-                <div><dt>Diferencia</dt><dd className={Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{`${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+                <div><dt>Contado</dt><dd>{hideAmounts ? '•••' : quantity(item.cantidad)}</dd></div>
+                <div><dt>Sistema</dt><dd>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
+                <div><dt>Diferencia</dt><dd className={!hideAmounts && Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{hideAmounts ? '•••' : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
               </dl>
               {!closed && !isEditing && item.version != null && <div className="inventory-export-item-actions">
                 <Button type="button" variant="outline" className="gap-2" disabled={disabled || !!downloading || savingEdit} aria-label={`Modificar cantidad de ${item.descripcion}`} onClick={() => startEdit(item)}>
@@ -371,9 +379,9 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
                     </div>
                   </div>
                   <dl className="inventory-export-preview-quantities">
-                    <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
-                    <div><dt>Sistema</dt><dd>{quantity(item.existencia)}</dd></div>
-                    <div><dt>Diferencia</dt><dd className={Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{`${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+                    <div><dt>Contado</dt><dd>{hideAmounts ? '•••' : quantity(item.cantidad)}</dd></div>
+                    <div><dt>Sistema</dt><dd>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
+                    <div><dt>Diferencia</dt><dd className={!hideAmounts && Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{hideAmounts ? '•••' : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
                   </dl>
                 </li>)}
               </ul>}

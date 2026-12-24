@@ -12,6 +12,13 @@
   gap: .875rem;
 }
 
+.inventory-review-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
 .inventory-review-header h2 {
   font-size: 1.375rem;
   line-height: 1.25;
@@ -329,6 +336,11 @@
   font-size: 1.0625rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.inventory-review-quantities dd.is-masked {
+  color: hsl(var(--muted-foreground));
+  letter-spacing: .12em;
 }
 
 .inventory-review-row-action {
