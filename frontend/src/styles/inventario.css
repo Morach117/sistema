@@ -53,6 +53,9 @@
 .inventory-export-origin-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
 .inventory-export-preview-list { display: grid; gap: .625rem; }
 .inventory-export-preview-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: .875rem; border: 1px solid hsl(var(--border)); border-radius: .625rem; background: hsl(var(--background)); }
+.inventory-product.is-match,
+.inventory-export-preview-item.is-match { border-inline-start: 3px solid hsl(var(--success)); background: hsl(var(--success) / .06); }
+.inventory-export-preview-item.is-different { border-inline-start: 3px solid hsl(var(--destructive)); background: hsl(var(--destructive) / .055); }
 .inventory-export-preview-name { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .inventory-export-preview-name h4 { font-size: .9375rem; font-weight: 650; }
 .inventory-export-preview-name p { margin-top: .25rem; font-size: .8125rem; color: hsl(var(--muted-foreground)); }

@@ -359,40 +359,53 @@ it('moves completed letters to the end and automatically hides products validate
   expect(screen.getByText('Ya validados y atendidos (2)')).toBeVisible()
 })
 
-it('lets the administrator hide and restore counted and system quantities so nearby employees cannot see them', async () => {
+it('hides only system stock while keeping counted quantities visible and highlights matches in green and differences in red', async () => {
   setup(<InventoryReview inventoryId={1} summary={{ inventario: { estado: 'abierto' } }} />, () => ({
     usuarios: [{
-      id: 10, nombre: 'María', total: 1,
-      productos: [{
-        id: 3, letra: 'C', descripcion: 'Cuaderno profesional',
-        cantidad: 14, cantidad_actual: 14, contado_por: 10, cantidad_inicial: 9,
-        existencia: 27, diferencia: -13, asignacion_id: 8, version: 2,
-        conteos: [{ cantidad: 9, contado_en: '2026-12-23T15:00:00.000Z' }, { cantidad: 14, contado_en: '2026-12-23T15:30:00.000Z' }],
-      }],
+      id: 10, nombre: 'María', total: 2,
+      productos: [
+        {
+          id: 3, letra: 'C', descripcion: 'Cuaderno profesional',
+          cantidad: 14, cantidad_actual: 14, contado_por: 10, cantidad_inicial: 9,
+          existencia: 27, diferencia: -13, asignacion_id: 8, version: 2,
+        },
+        {
+          id: 4, letra: 'L', descripcion: 'Lápiz HB',
+          cantidad: 12, cantidad_actual: 12, contado_por: 10, cantidad_inicial: 12,
+          existencia: 12, diferencia: 0, asignacion_id: 9, version: 1,
+        },
+      ],
     }],
   }))
 
   await screen.findByText('Cuaderno profesional')
   expect(screen.getByText('27')).toBeVisible()
   expect(screen.getByText('14')).toBeVisible()
-  expect(screen.getByText('Con diferencia')).toBeVisible()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Ocultar cantidades' }))
-  expect(screen.getByRole('button', { name: 'Mostrar cantidades' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultar sistema' }))
+  expect(screen.getByRole('button', { name: 'Mostrar sistema' })).toHaveAttribute('aria-pressed', 'true')
+  // System stock (27) is hidden, counted quantities (14 and 12) remain visible!
   expect(screen.queryByText('27')).toBeNull()
-  expect(screen.queryByText('14')).toBeNull()
-  expect(screen.queryByText('9')).toBeNull()
-  expect(screen.queryByText('Con diferencia')).toBeNull()
-  expect(screen.getAllByText('•••').length).toBeGreaterThanOrEqual(3)
+  expect(screen.getByText('14')).toBeVisible()
+  expect(screen.getByText('12')).toBeVisible()
+  expect(screen.getAllByText('•••')).toHaveLength(2)
 
+  // Matching item gets green highlight + Cuadra badge; differing item stays red + Con diferencia
+  const diffRow = screen.getByText('Cuaderno profesional').closest('li')
+  const matchRow = screen.getByText('Lápiz HB').closest('li')
+  expect(diffRow).toHaveClass('is-different')
+  expect(within(diffRow).getByText('Con diferencia')).toBeVisible()
+  expect(matchRow).toHaveClass('is-match')
+  expect(within(matchRow).getByText('Cuadra')).toBeVisible()
+
+  // Modifying quantity still pre-fills what the employee counted
   fireEvent.click(screen.getByRole('button', { name: 'Modificar cantidad de Cuaderno profesional' }))
-  expect(screen.getByLabelText(/Nueva cantidad/)).toHaveValue('')
+  expect(screen.getByLabelText(/Nueva cantidad/)).toHaveValue('14')
   fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
-  fireEvent.click(screen.getByRole('button', { name: 'Mostrar cantidades' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mostrar sistema' }))
   expect(screen.getByText('27')).toBeVisible()
-  expect(screen.getByText('14')).toBeVisible()
-  expect(screen.getByText('Con diferencia')).toBeVisible()
+  expect(matchRow).not.toHaveClass('is-match')
 })
 
 it('hides quantity modification when the inventory is closed', async () => {

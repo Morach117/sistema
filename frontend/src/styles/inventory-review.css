@@ -248,13 +248,18 @@
 }
 
 .inventory-review-product.is-different,
-.inventory-review-product.is-recount {
+.inventory-review-product.is-recount,
+.inventory-review-product.is-match {
   border-inline-start: 3px solid hsl(var(--review-status));
   background: hsl(var(--review-status) / .055);
 }
 
 .inventory-review-product.is-different {
   --review-status: var(--destructive);
+}
+
+.inventory-review-product.is-match {
+  --review-status: var(--success);
 }
 
 .inventory-review-product-name {
@@ -314,6 +319,12 @@
   color: hsl(var(--foreground));
 }
 
+.inventory-review-badge.is-match {
+  --review-status: var(--success);
+  background: hsl(var(--success) / .14);
+  color: hsl(var(--success));
+}
+
 .inventory-review-quantities {
   display: flex;
   flex-wrap: wrap;
@@ -341,6 +352,14 @@
 .inventory-review-quantities dd.is-masked {
   color: hsl(var(--muted-foreground));
   letter-spacing: .12em;
+}
+
+.inventory-review-quantities dd.is-masked.is-match {
+  color: hsl(var(--success));
+}
+
+.inventory-review-quantities dd.is-masked.is-different {
+  color: hsl(var(--destructive));
 }
 
 .inventory-review-row-action {

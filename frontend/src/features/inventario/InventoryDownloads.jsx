@@ -118,7 +118,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
 
   function startEdit(item) {
     setEditingItemId(item.id)
-    setDraftQuantity(hideAmounts || item.cantidad == null ? '' : String(item.cantidad))
+    setDraftQuantity(item.cantidad == null ? '' : String(item.cantidad))
     setEditError(null)
   }
 
@@ -230,7 +230,7 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
       <div><h2 className="text-lg font-semibold">Descarga tus resultados</h2><p className="mt-1 text-sm text-muted-foreground">Cada producto que valides o apruebes en cero se suma automáticamente a tu lote nuevo y al inventario acumulado.</p></div>
       <Button type="button" variant={hideAmounts ? 'default' : 'outline'} aria-pressed={hideAmounts} onClick={toggleHideAmounts} className="gap-2">
         {hideAmounts ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
-        {hideAmounts ? 'Mostrar cantidades' : 'Ocultar cantidades'}
+        {hideAmounts ? 'Mostrar sistema' : 'Ocultar sistema'}
       </Button>
     </div>
     <div className="inventory-export-grid">{[
@@ -270,7 +270,9 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
         {filteredItems.length > 0 && <ul className="inventory-export-preview-list">
           {filteredItems.slice(0, visible).map((item) => {
             const isEditing = editingItemId === item.id
-            return <li key={item.id} className="inventory-export-preview-item">
+            const isMatch = hideAmounts && Number(item.diferencia) === 0
+            const isDiff = hideAmounts && Number(item.diferencia) !== 0
+            return <li key={item.id} className={`inventory-export-preview-item${isMatch ? ' is-match' : isDiff ? ' is-different' : ''}`}>
               <div className="inventory-export-preview-name">
                 <h4>{item.descripcion}</h4>
                 <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}{item.empleado ? ` · ${item.empleado}` : ''}</p>
@@ -281,9 +283,9 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
                 </div>
               </div>
               <dl className="inventory-export-preview-quantities">
-                <div><dt>Contado</dt><dd>{hideAmounts ? '•••' : quantity(item.cantidad)}</dd></div>
-                <div><dt>Sistema</dt><dd>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
-                <div><dt>Diferencia</dt><dd className={!hideAmounts && Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{hideAmounts ? '•••' : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+                <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
+                <div><dt>Sistema</dt><dd className={isMatch ? 'text-success' : isDiff ? 'text-destructive' : undefined}>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
+                <div><dt>Diferencia</dt><dd className={isMatch ? 'text-success' : isDiff ? 'text-destructive' : (Number(item.diferencia) !== 0 ? 'text-warning' : '')}>{hideAmounts ? (isMatch ? 'Cuadra' : 'Con diferencia') : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
               </dl>
               {!closed && !isEditing && item.version != null && <div className="inventory-export-item-actions">
                 <Button type="button" variant="outline" className="gap-2" disabled={disabled || !!downloading || savingEdit} aria-label={`Modificar cantidad de ${item.descripcion}`} onClick={() => startEdit(item)}>
@@ -369,7 +371,10 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
               )}
               {!batchProducts.length && <p className="text-sm text-muted-foreground">No encontramos productos con esa búsqueda en este lote.</p>}
               {batchProducts.length > 0 && <ul className="inventory-export-preview-list">
-                {batchProducts.slice(0, batchVisible).map((item) => <li key={`${batch.lote_id}-${item.id}`} className="inventory-export-preview-item">
+                {batchProducts.slice(0, batchVisible).map((item) => {
+                  const isMatch = hideAmounts && Number(item.diferencia) === 0
+                  const isDiff = hideAmounts && Number(item.diferencia) !== 0
+                  return <li key={`${batch.lote_id}-${item.id}`} className={`inventory-export-preview-item${isMatch ? ' is-match' : isDiff ? ' is-different' : ''}`}>
                   <div className="inventory-export-preview-name">
                     <h4>{item.descripcion}</h4>
                     <p>{item.codigo_barras || item.clave_sicar} · Letra {item.letra}</p>
@@ -379,11 +384,11 @@ export default function InventoryDownloads({ summary, onDownload, downloading, d
                     </div>
                   </div>
                   <dl className="inventory-export-preview-quantities">
-                    <div><dt>Contado</dt><dd>{hideAmounts ? '•••' : quantity(item.cantidad)}</dd></div>
-                    <div><dt>Sistema</dt><dd>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
-                    <div><dt>Diferencia</dt><dd className={!hideAmounts && Number(item.diferencia) !== 0 ? 'text-warning' : ''}>{hideAmounts ? '•••' : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
+                    <div><dt>Contado</dt><dd>{quantity(item.cantidad)}</dd></div>
+                    <div><dt>Sistema</dt><dd className={isMatch ? 'text-success' : isDiff ? 'text-destructive' : undefined}>{hideAmounts ? '•••' : quantity(item.existencia)}</dd></div>
+                    <div><dt>Diferencia</dt><dd className={isMatch ? 'text-success' : isDiff ? 'text-destructive' : (Number(item.diferencia) !== 0 ? 'text-warning' : '')}>{hideAmounts ? (isMatch ? 'Cuadra' : 'Con diferencia') : `${Number(item.diferencia) > 0 ? '+' : ''}${quantity(item.diferencia)}`}</dd></div>
                   </dl>
-                </li>)}
+                </li>})}
               </ul>}
               {batchVisible < batchProducts.length && (
                 <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setBatchVisible((count) => count + VISIBLE_ROWS)}>

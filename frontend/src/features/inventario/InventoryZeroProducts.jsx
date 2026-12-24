@@ -81,22 +81,25 @@ export default function InventoryZeroProducts({ inventoryId, onAction }) {
       {zeros.error && <div role="alert" className="inventory-empty"><p>{inventoryError(zeros.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => zeros.refetch()}>Reintentar</Button></div>}
       {zeros.data && !matches.length && <p className="inventory-empty">{query && products.length ? 'No encontramos productos con esa búsqueda.' : 'En esta jornada todavía no hay productos con conteo en cero.'}</p>}
       <ul className="inventory-review-products">
-        {matches.slice(0, visible).map((product) => <li key={product.id} className="inventory-review-product">
+        {matches.slice(0, visible).map((product) => {
+          const isMatch = hideAmounts && Number(product.existencia) === 0
+          const isDiff = hideAmounts && Number(product.existencia) !== 0
+          return <li key={product.id} className={`inventory-review-product${isMatch ? ' is-match' : isDiff ? ' is-different' : ''}`}>
           <div className="inventory-review-product-name">
             <h3>{product.descripcion}</h3>
             <p>{product.codigo_barras || product.clave_sicar}</p>
             <span className={`inventory-review-badge${product.completo ? ' is-confirmed' : ''}`}>{product.completo ? 'Completado' : 'Pendiente de completar'}</span>
           </div>
           <dl className="inventory-review-quantities">
-            <div><dt>Conteo físico</dt><dd>{hideAmounts ? '•••' : quantity(product.cantidad)}</dd></div>
-            <div><dt>Existencia actual</dt><dd>{hideAmounts ? '•••' : quantity(product.existencia)}</dd></div>
+            <div><dt>Conteo físico</dt><dd>{quantity(product.cantidad)}</dd></div>
+            <div><dt>Existencia actual</dt><dd className={isMatch ? 'text-success' : isDiff ? 'text-destructive' : undefined}>{hideAmounts ? (isMatch ? 'Cuadra' : '•••') : quantity(product.existencia)}</dd></div>
           </dl>
           <div className="inventory-review-product-actions">
             {!closed && onAction && product.version != null && <Button type="button" variant="outline" className="inventory-review-row-action" disabled={remove.isPending} aria-label={`Pedir otro conteo de ${product.descripcion}`} onClick={(event) => requestRecount(product, event)}><RotateCcw aria-hidden="true" className="h-4 w-4" />Pedir otro conteo</Button>}
             {product.puede_eliminar && <Button type="button" variant="outline" className="inventory-review-row-action inventory-delete-product" disabled={remove.isPending} aria-label={`Eliminar ${product.descripcion}`} onClick={(event) => { triggerRef.current = event.currentTarget; setMessage(''); remove.reset(); setSelected(product) }}><Trash2 aria-hidden="true" className="h-4 w-4" />Eliminar producto</Button>}
           </div>
           {!product.puede_eliminar && product.motivo && <p className="inventory-review-product-note">{product.motivo}</p>}
-        </li>)}
+        </li>})}
       </ul>
       {visible < matches.length && <Button type="button" variant="outline" className="inventory-review-more" onClick={() => setVisible((count) => count + VISIBLE_PRODUCTS)}>Ver más productos ({matches.length - visible})</Button>}
       {selected && <Dialog open onOpenChange={(open) => { if (!open && !actionPending.current) setSelected(null) }}>
